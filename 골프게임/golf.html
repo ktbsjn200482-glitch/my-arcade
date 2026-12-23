@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>골프 연습장</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    background: #1d2b22; color: #eef3ee;
+    display: flex; flex-direction: column; align-items: center; padding: 16px;
+  }
+  h1 { margin: 4px 0 12px; font-size: 22px; letter-spacing: 1px; }
+  .wrap { width: 100%; max-width: 1000px; }
+  .top { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+  .club {
+    background: #2e4436; color: #eef3ee; border: 2px solid #46624f; border-radius: 8px;
+    padding: 8px 14px; font-size: 15px; cursor: pointer; font-family: inherit;
+  }
+  .club small { opacity: .7; margin-left: 4px; }
+  .club.active { background: #f2c94c; color: #1d2b22; border-color: #f2c94c; font-weight: bold; }
+  .club:disabled { opacity: .5; cursor: default; }
+  .btn.on { background: #e0c27a; color: #1d2b22; font-weight: bold; }
+  .btn {
+    background: #46624f; color: #eef3ee; border: none; border-radius: 8px;
+    padding: 8px 12px; cursor: pointer; font-family: inherit; font-size: 14px;
+  }
+  .spacer { flex: 1; }
+  .info { font-size: 14px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .info b { color: #f2c94c; }
+  canvas { width: 100%; display: block; border-radius: 10px; }
+  #side { cursor: pointer; }
+  #topv { margin-top: 6px; }
+  .panel { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .card { background: #26392d; border-radius: 10px; padding: 12px 14px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; color: #f2c94c; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { padding: 4px 6px; text-align: right; border-bottom: 1px solid #34503d; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  .hist { max-height: 220px; overflow-y: auto; }
+  .help { font-size: 13px; line-height: 1.7; opacity: .9; }
+  kbd { background: #46624f; border-radius: 4px; padding: 1px 6px; font-family: inherit; }
+  @media (max-width: 700px) { .panel { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>⛳ 골프 연습장</h1>
+
+  <div class="top">
+    <button class="club" data-club="D">드라이버<small>[1]</small></button>
+    <button class="club" data-club="SW">S (샌드웨지)<small>[2]</small></button>
+    <button class="club" data-club="I7">7번 아이언<small>[3]</small></button>
+    <div class="spacer"></div>
+    <button class="btn" id="putting">⛳ 퍼팅 모드 꺼짐 [P]</button>
+    <button class="btn" id="bunker">⛱ 벙커 모드 꺼짐 [B]</button>
+    <button class="btn" id="mute">🔊 소리 켜짐 [M]</button>
+    <button class="btn" id="newTarget">목표 바꾸기 [R]</button>
+  </div>
+
+  <div class="top info">
+    <span>목표 거리: <b id="tgt">-</b></span>
+    <span><span id="windLabel">바람:</span> <b id="wind">-</b></span>
+    <span>조준: <b id="aim">정면</b></span>
+    <span>총점: <b id="score">0</b></span>
+  </div>
+
+  <canvas id="side" width="1000" height="420"></canvas>
+  <canvas id="topv" width="1000" height="150"></canvas>
+
+  <div class="panel">
+    <div class="card">
+      <h3>샷 기록</h3>
+      <div class="hist">
+        <table>
+          <thead><tr><th>#</th><th>클럽</th><th>캐리</th><th>총거리</th><th>좌우</th><th>목표까지</th><th>점수</th></tr></thead>
+          <tbody id="histBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <h3>클럽별 평균</h3>
+      <table>
+        <thead><tr><th>클럽</th><th></th><th>샷</th><th>평균 캐리</th><th>평균 총거리</th><th>평균 점수</th></tr></thead>
+        <tbody id="avgBody"></tbody>
+      </table>
+      <h3 style="margin-top:14px">조작법</h3>
+      <div class="help">
+        <kbd>Space</kbd> 또는 화면 클릭 3번으로 스윙합니다.<br>
+        ① 백스윙 시작 → ② 파워 결정 → ③ 흰 선(정확도)에 맞춰 임팩트<br>
+        정확도 선보다 일찍 누르면 슬라이스(오른쪽), 늦으면 훅(왼쪽)이 납니다.<br>
+        드라이버는 티 위에 공을 올려놓고 치고, 아이언과 웨지는 잔디에서 칩니다.<br>
+        <kbd>P</kbd> 퍼팅 모드: 위에서 본 그린에서 퍼터로 홀컵에 넣습니다. 경사 화살표를 보고 <kbd>←</kbd><kbd>→</kbd>로 조준을 보정하세요. 파란 점선이 공이 휘어 굴러갈 예상 경로예요(스윙 전에는 홀 근처에 멈추는 기준 파워, 파워 게이지를 움직이면 그 파워 기준으로 바뀝니다). 파워는 거리에 비례해요.<br>
+        <kbd>B</kbd> 벙커 모드: 모래에서 칩니다. 샌드웨지가 가장 잘 빠져나오고, 탄도가 낮은 클럽은 턱에 걸립니다.<br>
+        <kbd>M</kbd> 소리 켜기/끄기 &nbsp; <kbd>←</kbd> <kbd>→</kbd> 조준 &nbsp; <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 클럽 선택 &nbsp; <kbd>R</kbd> 목표 바꾸기
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- 클럽 데이터 (드라이버, S 샌드웨지, 7번 아이언만 사용) ----------
+const CLUBS = {
+  D:  { name: "드라이버",   loft: 11, speed: 72, lift: 0.0024, bounce: 0.30, roll: 0.60, curve: 0.030, meter: 1.05, target: [180, 240], bunker: { mul: 0.45, loft: 0, err: 1.8, fat: 0.25, target: [60, 120] } },
+  SW: { name: "S 웨지",     loft: 54, speed: 31, lift: 0.0022, bounce: 0.15, roll: 0.25, curve: 0.012, meter: 0.80, target: [40, 75],   bunker: { mul: 0.85, loft: 4, err: 1.0, fat: 0.05, target: [15, 45] } },
+  I7: { name: "7번 아이언", loft: 30, speed: 47, lift: 0.0022, bounce: 0.25, roll: 0.45, curve: 0.022, meter: 0.92, target: [120, 155], bunker: { mul: 0.65, loft: 0, err: 1.4, fat: 0.15, target: [70, 110] } },
+};
+CLUBS.PT = { name: "퍼터", loft: 0, speed: 0, lift: 0, bounce: 0, roll: 0, curve: 0, meter: 0.5, target: [2, 12] };   // 퍼팅 모드 전용
+const DRAG = 0.0042, G = 9.8, ROLL_DECEL = 3, TIME_SCALE = 1.6;
+const LIP_X = 4, LIP_H = 1.4;    // 벙커 턱 위치와 높이(m)
+const TEE_PX = 8;   // 티 높이(화면 픽셀). 드라이버 + 벙커 아닐 때만 티샷
+const teeOn = () => club === "D" && !bunker;
+const teePx = () => teeOn() ? TEE_PX : 0;
+const ACC_ZONE = 0.15;        // 정확도 구간 (0 아래로 -0.15 까지)
+
+// ---------- 효과음 (Web Audio로 직접 합성, 외부 파일 없음) ----------
+const sfx = (() => {
+  let ctx = null, master = null, noiseBuf = null, muted = false;
+  function init() {
+    if (ctx) { if (ctx.state === "suspended") ctx.resume(); return; }
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    master = ctx.createGain(); master.gain.value = 0.6; master.connect(ctx.destination);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const ok = () => ctx && !muted;
+  function env(g, t, vol, attack, decay) {
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  }
+  function tone(freq, t, vol, decay, type = "sine", freqEnd = null, attack = 0.005) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (freqEnd) o.frequency.exponentialRampToValueAtTime(freqEnd, t + attack + decay);
+    env(g, t, vol, attack, decay);
+    o.connect(g).connect(master); o.start(t); o.stop(t + attack + decay + 0.05);
+  }
+  function noise(t, vol, decay, ftype, freq, freqEnd = null, attack = 0.003, q = 1) {
+    const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = noiseBuf; f.type = ftype; f.Q.value = q; f.frequency.setValueAtTime(freq, t);
+    if (freqEnd) f.frequency.exponentialRampToValueAtTime(freqEnd, t + attack + decay);
+    env(g, t, vol, attack, decay);
+    s.connect(f).connect(g).connect(master); s.start(t); s.stop(t + attack + decay + 0.05);
+  }
+  return {
+    init,
+    toggle() { muted = !muted; return muted; },
+    // 클럽 선택 / 버튼
+    blip() { if (!ok()) return; tone(880, ctx.currentTime, 0.15, 0.08, "triangle"); },
+    // 백스윙 시작
+    backswing() { if (!ok()) return; noise(ctx.currentTime, 0.12, 0.35, "bandpass", 400, 1200, 0.15, 2); },
+    // 파워 결정
+    tick() { if (!ok()) return; tone(1320, ctx.currentTime, 0.12, 0.05, "square"); },
+    // 다운스윙 바람소리 + 임팩트
+    hit(club, power, err) {
+      if (!ok()) return;
+      const t = ctx.currentTime;
+      noise(t, 0.25 * (0.4 + power), 0.18, "bandpass", 600, 3000, 0.08, 1.5);   // 휘익
+      const ti = t + 0.09, v = 0.3 + 0.7 * power, clean = 1 - Math.min(1, Math.abs(err));
+      if (club === "D") {          // 드라이버: 경쾌한 "팅~"
+        noise(ti, 0.6 * v, 0.06, "highpass", 2500);
+        tone(1750, ti, 0.25 * v * (0.4 + 0.6 * clean), 0.35, "sine");
+        tone(2650, ti, 0.10 * v, 0.2, "sine");
+      } else if (club === "I7") {  // 아이언: 단단한 "딱"
+        noise(ti, 0.7 * v, 0.05, "bandpass", 3200, null, 0.002, 1.2);
+        tone(1100, ti, 0.18 * v, 0.07, "triangle");
+        noise(ti + 0.02, 0.15 * v, 0.12, "lowpass", 700);                      // 잔디 디봇
+      } else {                     // 샌드웨지: 부드러운 "톡" + 잔디
+        noise(ti, 0.5 * v, 0.04, "bandpass", 2200, null, 0.002, 1.2);
+        tone(800, ti, 0.15 * v, 0.06, "triangle");
+        noise(ti + 0.02, 0.25 * v, 0.18, "lowpass", 900);
+      }
+      if (clean < 0.6) tone(220, ti, 0.08, 0.15, "sawtooth", 160);             // 빗맞은 둔탁함
+    },
+    // 퍼팅: 부드러운 "톡"
+    putt(power) {
+      if (!ok()) return;
+      const t = ctx.currentTime + 0.02;
+      noise(t, 0.3, 0.03, "bandpass", 2500, null, 0.002, 1.5);
+      tone(700, t, 0.12 * (0.5 + power), 0.06, "triangle");
+    },
+    // 홀인: "달그락 퐁"
+    cup() {
+      if (!ok()) return;
+      const t = ctx.currentTime;
+      tone(520, t, 0.22, 0.05, "triangle", 300);
+      tone(260, t + 0.07, 0.3, 0.14, "sine", 110);
+      noise(t + 0.05, 0.3, 0.15, "lowpass", 500);
+    },
+    // 벙커샷: 휘익 + 모래 폭발 "샥"
+    sand(power) {
+      if (!ok()) return;
+      const t = ctx.currentTime, ti = t + 0.09, v = 0.4 + 0.6 * power;
+      noise(t, 0.25 * v, 0.18, "bandpass", 600, 3000, 0.08, 1.5);
+      tone(110, ti, 0.3 * v, 0.12, "sine", 55);
+      noise(ti, 0.6 * v, 0.45, "lowpass", 2500, 350, 0.01);
+      noise(ti + 0.05, 0.25 * v, 0.6, "highpass", 4000, 2000, 0.05);
+    },
+    // 땅에 떨어짐 (세기에 따라)
+    land(strength) {
+      if (!ok()) return;
+      const t = ctx.currentTime, v = Math.min(1, strength / 25);
+      if (v < 0.05) return;
+      tone(140, t, 0.35 * v, 0.14, "sine", 60);
+      noise(t, 0.25 * v, 0.1, "lowpass", 600);
+    },
+    // 결과
+    result(pts, pin) {
+      if (!ok()) return;
+      const t = ctx.currentTime + 0.1;
+      if (pin) {                   // 팡파레 + 박수
+        [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, t + i * 0.1, 0.18, 0.35, "triangle"));
+        for (let i = 0; i < 40; i++) noise(t + 0.3 + Math.random() * 1.4, 0.08 + Math.random() * 0.08, 0.04, "bandpass", 1500 + Math.random() * 1500, null, 0.002, 0.8);
+      } else if (pts >= 80) {
+        [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.09, 0.16, 0.25, "triangle"));
+      } else if (pts >= 50) {
+        [523, 784].forEach((f, i) => tone(f, t + i * 0.12, 0.14, 0.22, "triangle"));
+      } else if (pts > 0) {
+        tone(440, t, 0.12, 0.25, "triangle");
+      } else {
+        tone(392, t, 0.13, 0.25, "triangle"); tone(294, t + 0.2, 0.13, 0.4, "triangle");
+      }
+    },
+  };
+})();
+
+// ---------- 캔버스 ----------
+const side = document.getElementById("side"), sc = side.getContext("2d");
+const topv = document.getElementById("topv"), tc = topv.getContext("2d");
+const W = side.width, H = side.height, GROUND = H - 70;
+const X_MIN = -25, X_MAX = 300;
+const PX = W / (X_MAX - X_MIN);
+const Y_EXAG = 1.6;
+const sx = x => (x - X_MIN) * PX;
+const sy = y => GROUND - y * PX * Y_EXAG;
+const TOP_MID = topv.height / 2, Z_PX = 1.6;
+const tz = z => TOP_MID + z * Z_PX;
+
+// ---------- 게임 상태 ----------
+let club = "D";
+let state = "idle";          // idle | power | accuracy | flying | rolling | done
+let meterPos = 0, meterDir = 1, power = 0, accErr = 0;
+let aim = 0;                 // 조준 각도(도), +는 오른쪽
+let target = 0, wind = { x: 0, z: 0 };
+let ball = null, trail = [], carry = null, message = "", messageTimer = 0;
+let follow = null;           // 팔로스루 애니메이션 { from, t }
+let totalScore = 0, shots = [];
+let bunker = false, lipHit = false, fatShot = false, particles = [];
+let putting = false, prevClub = "D", putSlope = { x: 0, z: 0 }, puttHoled = false, windTxt = "-";
+
+function rand(a, b) { return a + Math.random() * (b - a); }
+
+function newTarget() {
+  const [a, b] = bunker ? CLUBS[club].bunker.target : CLUBS[club].target;
+  target = putting ? Math.round(rand(a, b) * 10) / 10 : Math.round(rand(a, b));
+  document.getElementById("tgt").textContent = target + " m";
+}
+function genSlope() { putSlope = { x: rand(-0.06, 0.06), z: rand(-0.10, 0.10) }; }
+function slopeText() {
+  const mag = Math.hypot(putSlope.x, putSlope.z);
+  if (mag < 0.03) return "평탄한 그린";
+  const parts = [];
+  if (Math.abs(putSlope.z) > 0.03) parts.push(putSlope.z > 0 ? "오른쪽으로 휨" : "왼쪽으로 휨");
+  if (Math.abs(putSlope.x) > 0.04) parts.push(putSlope.x > 0 ? "내리막" : "오르막");
+  return `${parts.join(" · ") || "완만"} (${mag < 0.08 ? "약함" : mag < 0.15 ? "보통" : "강함"})`;
+}
+function refreshEnv() { document.getElementById("wind").textContent = putting ? slopeText() : windTxt; }
+function newWind() {
+  genSlope();
+  const spd = rand(0, 6), dir = rand(0, Math.PI * 2);
+  wind = { x: Math.cos(dir) * spd, z: Math.sin(dir) * spd };
+  const along = wind.x >= 0 ? "뒷바람" : "맞바람";
+  const cross = wind.z >= 0 ? "→" : "←";
+  windTxt = spd < 0.5 ? "무풍" : `${spd.toFixed(1)} m/s (${along} ${Math.abs(wind.x).toFixed(1)}, 옆 ${cross} ${Math.abs(wind.z).toFixed(1)})`;
+  refreshEnv();
+}
+function updateAim() {
+  document.getElementById("aim").textContent =
+    aim === 0 ? "정면" : (aim > 0 ? `오른쪽 ${aim}°` : `왼쪽 ${-aim}°`);
+}
+function selectClub(c) {
+  if (state !== "idle" && state !== "done") return;
+  if (putting) setPutting(false);
+  if (c !== club) sfx.blip();
+  club = c;
+  document.querySelectorAll(".club").forEach(b => b.classList.toggle("active", b.dataset.club === c));
+  newTarget();
+  resetShot();
+}
+function toggleBunker() {
+  if (state !== "idle" && state !== "done") return;
+  if (putting) setPutting(false);
+  bunker = !bunker;
+  const btn = document.getElementById("bunker");
+  btn.textContent = bunker ? "⛱ 벙커 모드 켜짐 [B]" : "⛱ 벙커 모드 꺼짐 [B]";
+  btn.classList.toggle("on", bunker);
+  sfx.blip();
+  newTarget();
+  resetShot();
+}
+function resetShot() {
+  lipHit = false; fatShot = false; puttHoled = false;
+  state = "idle"; meterPos = 0; meterDir = 1; ball = null; trail = []; carry = null; follow = null;
+}
+
+// ---------- 스윙 입력 ----------
+function swingInput() {
+  if (state === "done") { const nt = putting && puttHoled; resetShot(); newWind(); if (nt) newTarget(); return; }
+  if (state === "idle") { state = "power"; meterPos = 0; meterDir = 1; sfx.backswing(); return; }
+  if (state === "power") {
+    power = Math.max(0.05, Math.min(1, meterPos));
+    state = "accuracy"; meterDir = -1; sfx.tick(); return;
+  }
+  if (state === "accuracy") { hit(Math.max(-1, Math.min(1, meterPos / ACC_ZONE))); }
+}
+
+function hit(err) {
+  follow = { from: swingPose().s, t: 0 };   // 지금 자세에서 피니시까지 이어서 스윙
+  accErr = err;   // +: 일찍 침 → 슬라이스(오른쪽), -: 늦게 침 → 훅(왼쪽)
+  if (putting) { launchPutt(err); return; }
+  const c = CLUBS[club];
+  let speed = c.speed * (0.3 + 0.7 * power), loftDeg = c.loft;
+  if (bunker) {
+    const bk = c.bunker;
+    err = Math.max(-1, Math.min(1, err * bk.err));
+    accErr = err;
+    speed *= bk.mul;
+    loftDeg += bk.loft;
+    fatShot = Math.random() < bk.fat + Math.abs(err) * 0.2;   // 뒤땅: 모래를 너무 많이 떠서 거리 손실
+    if (fatShot) speed *= 0.55;
+    spawnSand(power);
+  }
+  const loft = loftDeg * Math.PI / 180;
+  const dir = (aim + err * 4) * Math.PI / 180;
+  const h = speed * Math.cos(loft);
+  ball = { x: 0, y: 0, z: 0, vx: h * Math.cos(dir), vy: speed * Math.sin(loft), vz: h * Math.sin(dir), spin: err };
+  trail = [{ x: 0, y: teePx() / (PX * Y_EXAG), z: 0 }];
+  carry = null;
+  state = "flying";
+  if (bunker) sfx.sand(power); else sfx.hit(club, power, err);
+}
+
+// ---------- 물리 ----------
+function step(dt) {
+  if (putting) { puttStep(dt); return; }
+  const c = CLUBS[club], b = ball;
+  if (state === "flying") {
+    const rx = b.vx - wind.x, ry = b.vy, rz = b.vz - wind.z;
+    const v = Math.hypot(rx, ry, rz);
+    const hv = Math.hypot(b.vx, b.vz) || 1;
+    // 공기저항 + 백스핀 양력 + 사이드스핀 휘어짐
+    let ax = -DRAG * v * rx - c.lift * v * ry * (b.vx / hv);
+    let az = -DRAG * v * rz - c.lift * v * ry * (b.vz / hv);
+    const ay = -G - DRAG * v * ry + c.lift * v * hv;
+    // 사이드스핀: 진행 방향의 오른쪽 수직 방향으로 힘
+    const curveA = b.spin * c.curve * v;
+    ax += -curveA * (b.vz / hv);
+    az += curveA * (b.vx / hv);
+    const prevX = b.x;
+    b.vx += ax * dt; b.vy += ay * dt; b.vz += az * dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+    if (bunker && !lipHit && prevX < LIP_X && b.x >= LIP_X && b.y < LIP_H) {
+      lipHit = true;                       // 벙커 턱에 맞고 튕겨 나옴
+      b.x = LIP_X - 0.01; b.vx = -Math.abs(b.vx) * 0.15; b.vz *= 0.2; b.vy = Math.max(0, b.vy) * 0.2; b.spin = 0;
+      sfx.land(15);
+    }
+    if (b.y <= 0 && b.vy < 0) {
+      b.y = 0;
+      sfx.land(-b.vy);
+      if (carry === null) carry = { x: b.x, z: b.z };
+      b.vy = -b.vy * c.bounce; b.vx *= c.roll; b.vz *= c.roll;
+      b.spin = 0;
+      if (b.vy < 1.5) { b.vy = 0; state = "rolling"; }
+    }
+  } else if (state === "rolling") {
+    const hv = Math.hypot(b.vx, b.vz);
+    if (hv < 0.05) { finishShot(); return; }
+    const nv = Math.max(0, hv - ROLL_DECEL * dt);
+    b.vx *= nv / hv; b.vz *= nv / hv;
+    b.x += b.vx * dt; b.z += b.vz * dt;
+  }
+  trail.push({ x: b.x, y: b.y, z: b.z });
+}
+
+function finishShot() {
+  state = "done";
+  const d = Math.hypot(ball.x - target, ball.z);
+  const tol = club === "D" ? 1.5 : club === "I7" ? 2.2 : 4;   // 클럽별 난이도
+  const tolB = bunker && club === "SW" ? 3 : tol;
+  let pts = d <= 2 ? 100 : Math.max(0, Math.round(100 - (d - 2) * tolB));
+  if (lipHit) pts = 0;
+  totalScore += pts;
+  document.getElementById("score").textContent = totalScore;
+  message = lipHit ? "턱에 걸렸어요! 탈출 실패" : d <= 2 ? "🎯 핀 근처! 완벽!" : pts >= 80 ? "나이스 샷!" : pts >= 50 ? "좋아요" : pts > 0 ? "아쉬워요" : "다시 도전!";
+  messageTimer = 3;
+  if (fatShot && !lipHit) message += " (뒤땅)";
+  sfx.result(pts, d <= 2 && !lipHit);
+  shots.push({ club, bunker, carry: carry ? carry.x : ball.x, total: ball.x, side: ball.z, toTarget: d, pts });
+  renderTables();
+}
+
+function sideText(z) {
+  if (Math.abs(z) < 0.5) return "정중앙";
+  return (z > 0 ? "R " : "L ") + Math.abs(z).toFixed(1);
+}
+function renderTables() {
+  const hb = document.getElementById("histBody");
+  hb.innerHTML = shots.slice().reverse().map((s, i) => `<tr>
+    <td>${shots.length - i}</td><td>${CLUBS[s.club].name}${s.bunker ? " ⛱" : ""}</td>
+    <td>${s.carry.toFixed(1)}</td><td>${s.total.toFixed(1)}</td>
+    <td>${sideText(s.side)}</td><td>${s.toTarget.toFixed(1)}</td><td>${s.pts}</td></tr>`).join("");
+  const ab = document.getElementById("avgBody");
+  const rows = [];
+  [false, true].forEach(bk => Object.keys(CLUBS).forEach(k => {
+    const list = shots.filter(s => s.club === k && s.bunker === bk);
+    if ((bk || k === "PT") && !list.length) return;   // 벙커·퍼팅 기록은 친 적 있을 때만 표시
+    rows.push({ k, bk, list });
+  }));
+  ab.innerHTML = rows.map(({ k, bk, list }) => {
+    const lie = bk ? "벙커" : "";
+    if (!list.length) return `<tr><td>${CLUBS[k].name}</td><td>${lie}</td><td>0</td><td>-</td><td>-</td><td>-</td></tr>`;
+    const avg = f => (list.reduce((a, s) => a + s[f], 0) / list.length);
+    return `<tr><td>${CLUBS[k].name}</td><td>${lie}</td><td>${list.length}</td>
+      <td>${avg("carry").toFixed(1)}</td><td>${avg("total").toFixed(1)}</td><td>${avg("pts").toFixed(0)}</td></tr>`;
+  }).join("");
+}
+
+// ---------- 그리기 ----------
+function drawFlag(ctx, x, yBase, h, color) {
+  ctx.strokeStyle = "#ddd"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(x, yBase); ctx.lineTo(x, yBase - h); ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.beginPath(); ctx.moveTo(x, yBase - h); ctx.lineTo(x + 16, yBase - h + 6); ctx.lineTo(x, yBase - h + 12); ctx.fill();
+}
+
+// ---------- 골퍼 스윙 애니메이션 ----------
+// 정면에서 본 오른손잡이 골퍼 (목표 방향 = 화면 오른쪽)
+// s: -1(백스윙 탑) … 0(어드레스/임팩트) … +1(피니시)
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const STANCE = { D: 20, I7: 16, SW: 14 };     // 스탠스 반폭(px)
+const BALL_POS = { D: 9, I7: 2, SW: 0 };      // 공 위치: 드라이버는 왼발 쪽
+const ARM_R = 31, A0 = 0.06;                  // 팔 반경, 어드레스 시 핸드퍼스트
+
+function swingPose() {
+  if (state === "power") return { s: -meterPos, mode: "back" };
+  if (state === "accuracy") return { s: meterPos > 0 ? -meterPos : Math.min(0.15, -meterPos * 0.8), mode: "down" };
+  if (follow) {
+    const k = easeOut(Math.min(1, follow.t / 0.55));
+    return { s: follow.from + (1 - follow.from) * k, mode: "thru" };
+  }
+  return { s: 0, mode: "addr" };
+}
+
+function golferBody(s) {
+  const x0 = sx(0) - BALL_POS[club], gy = GROUND + (bunker ? 3 : 0);   // 벙커에선 발이 모래에 묻힘
+  const back = s < 0 ? -s : 0, thru = s > 0 ? s : 0, turn = Math.abs(s);
+  // 체중 이동: 백스윙 때 오른쪽(화면 왼쪽), 피니시 때 왼발로
+  const hipX = x0 - 3 * back + 10 * smooth(0, 0.8, thru);
+  const hipY = gy - 47 - 3 * thru;
+  // 척추 기울기: 어드레스 때 목표 반대쪽으로 살짝, 피니시 때 일어서며 목표 쪽으로
+  const tilt = -0.10 - 0.04 * back + 0.28 * smooth(0.1, 1, thru);
+  const chest = { x: hipX + Math.sin(tilt) * 37, y: hipY - Math.cos(tilt) * 37 };
+  const shW = 14 * (1 - 0.5 * smooth(0, 1, turn));     // 몸통 회전 → 어깨가 좁아 보임
+  const px = Math.cos(tilt), py = Math.sin(tilt);
+  const shL = { x: chest.x + px * shW, y: chest.y + py * shW + 4 * back };   // 왼어깨(리드): 백스윙 때 내려감
+  const shT = { x: chest.x - px * shW, y: chest.y - py * shW + 3 * smooth(0.3, 1, thru) };
+  const hipW = 8 * (1 - 0.35 * smooth(0, 1, turn));
+  const hipL = { x: hipX + hipW, y: hipY }, hipT = { x: hipX - hipW, y: hipY };
+  const st = STANCE[club];
+  const footL = { x: x0 + st, y: gy }, footT = { x: x0 - st, y: gy };
+  // 무릎: 백스윙 때 왼무릎이 안쪽으로, 피니시 때 오른무릎이 왼무릎 쪽으로
+  const kneeL = { x: (hipL.x + footL.x) / 2 - 2 - 6 * back, y: (hipY + gy) / 2 + 1 };
+  const kneeT = { x: (hipT.x + footT.x) / 2 + 2 + 16 * smooth(0.3, 1, thru), y: (hipY + gy) / 2 + 1 + 2 * thru };
+  const heelUp = smooth(0.4, 1, thru);                 // 피니시 때 오른발 뒤꿈치 들기
+  const head = { x: chest.x - 1 + 3 * smooth(0.5, 1, thru), y: chest.y - 14 };
+  // 팔: 가슴 중심을 축으로 원호
+  const a = A0 + (s < 0 ? s * 2.65 : s * 2.95);
+  const hands = { x: chest.x + Math.sin(a) * ARM_R, y: chest.y + Math.cos(a) * ARM_R };
+  return { x0, gy, chest, shL, shT, hipL, hipT, footL, footT, kneeL, kneeT, heelUp, head, hands, a, thru };
+}
+
+// 두 마디 관절(팔꿈치) 위치 계산: 팔꿈치는 아래쪽으로 굽힘
+function elbow(sh, hand, l1, l2) {
+  const dx = hand.x - sh.x, dy = hand.y - sh.y, d = Math.hypot(dx, dy);
+  if (d >= l1 + l2 - 0.01) return { x: sh.x + dx / 2, y: sh.y + dy / 2 };
+  const base = Math.atan2(dy, dx), k = Math.acos((l1 * l1 + d * d - l2 * l2) / (2 * l1 * d));
+  const e1 = { x: sh.x + Math.cos(base + k) * l1, y: sh.y + Math.sin(base + k) * l1 };
+  const e2 = { x: sh.x + Math.cos(base - k) * l1, y: sh.y + Math.sin(base - k) * l1 };
+  return e1.y > e2.y ? e1 : e2;
+}
+
+function limb(pts, color, width) {
+  sc.strokeStyle = color; sc.lineWidth = width; sc.lineCap = "round"; sc.lineJoin = "round";
+  sc.beginPath(); sc.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) sc.lineTo(pts[i].x, pts[i].y); sc.stroke();
+}
+
+function drawGolfer() {
+  const { s, mode } = swingPose();
+  const g = golferBody(s);
+  // 클럽 길이와 어드레스 각도: 어드레스 때 클럽헤드가 정확히 공에 닿도록
+  const g0 = golferBody(0);
+  const ballPt = { x: sx(0), y: g0.gy - 3 - (bunker ? 3 : 0) - teePx() };
+  const clubLen = Math.hypot(ballPt.x - g0.hands.x, ballPt.y - g0.hands.y);
+  const h0 = Math.atan2(ballPt.x - g0.hands.x, ballPt.y - g0.hands.y) - A0;
+  // 코킹(손목 꺾임): 백스윙 때 세팅, 다운스윙 때 끝까지 유지(래그)했다가 임팩트 직전 풀림, 피니시 때 다시 꺾임
+  const backH = x => -1.65 * smooth(0.12, 0.75, x);
+  let hinge = 0;
+  if (s < 0) hinge = mode === "down" ? backH(power) * smooth(0, 0.55, -s / Math.max(0.05, power)) : backH(-s);
+  else hinge = 1.75 * smooth(0.25, 1, s);
+  const ca = g.a + h0 + hinge;
+  const head = { x: g.hands.x + Math.sin(ca) * clubLen, y: g.hands.y + Math.cos(ca) * clubLen };
+
+  const SKIN = "#f0c8a0", SHIRT = "#2f6fb5", SHIRT_D = "#255a94", PANTS = "#e6e0d2", PANTS_D = "#cfc8b8";
+
+  // 다리 (오른다리 → 왼다리)
+  limb([g.hipT, g.kneeT, { x: g.footT.x + 2 * g.heelUp, y: g.footT.y - 4 - 3 * g.heelUp }], PANTS_D, 8);
+  limb([g.hipL, g.kneeL, { x: g.footL.x, y: g.footL.y - 4 }], PANTS, 8);
+  // 신발 (오른발은 피니시 때 발끝으로 섬)
+  sc.fillStyle = "#fafafa"; sc.strokeStyle = "#333"; sc.lineWidth = 1;
+  sc.save(); sc.translate(g.footT.x + 2 * g.heelUp, g.footT.y - 2 - 2 * g.heelUp); sc.rotate(-1.1 * g.heelUp);
+  sc.beginPath(); sc.ellipse(-1, 0, 6, 3, 0, 0, Math.PI * 2); sc.fill(); sc.stroke(); sc.restore();
+  sc.beginPath(); sc.ellipse(g.footL.x + 1, g.footL.y - 2, 6, 3, 0, 0, Math.PI * 2); sc.fill(); sc.stroke();
+
+  // 몸통 (셔츠) + 벨트
+  sc.fillStyle = SHIRT;
+  sc.beginPath(); sc.moveTo(g.shT.x, g.shT.y); sc.lineTo(g.shL.x, g.shL.y);
+  sc.lineTo(g.hipL.x + 1, g.hipL.y); sc.lineTo(g.hipT.x - 1, g.hipT.y); sc.closePath(); sc.fill();
+  limb([{ x: g.hipT.x - 1, y: g.hipT.y }, { x: g.hipL.x + 1, y: g.hipL.y }], "#333", 3);
+  // 목 + 머리 + 모자
+  limb([g.chest, g.head], SKIN, 5);
+  sc.fillStyle = SKIN; sc.beginPath(); sc.arc(g.head.x, g.head.y, 7.5, 0, Math.PI * 2); sc.fill();
+  const look = smooth(0.3, 1, g.thru);                 // 피니시 때 목표(오른쪽)를 바라봄
+  sc.fillStyle = "#c0392b";
+  sc.beginPath(); sc.arc(g.head.x, g.head.y - 1.5, 8, Math.PI, 0); sc.fill();
+  sc.beginPath(); sc.ellipse(g.head.x + look * 6, g.head.y - 1.5, 5 + 3 * look, 2, 0, 0, Math.PI * 2); sc.fill();
+  // 눈: 어드레스~임팩트 동안 공을 내려다봄
+  sc.fillStyle = "#333";
+  const ey = g.head.y + 2.5 - look * 1.5, ex = g.head.x + look * 3;
+  sc.fillRect(ex - 3, ey, 1.6, 1.6); sc.fillRect(ex + 1.5, ey, 1.6, 1.6);
+
+  // 오른팔 (뒤쪽)
+  const eT = elbow(g.shT, g.hands, 16, 16);
+  limb([g.shT, eT], SHIRT_D, 6); limb([eT, g.hands], SKIN, 5);
+  // 클럽: 그립 → 샤프트 → 헤드
+  const gx = g.hands.x + Math.sin(ca) * 10, gyy = g.hands.y + Math.cos(ca) * 10;
+  limb([g.hands, head], "#b8bec4", 2);
+  limb([g.hands, { x: gx, y: gyy }], "#222", 3);
+  sc.save(); sc.translate(head.x, head.y); sc.rotate(-ca);
+  if (club === "D") {
+    sc.fillStyle = "#1c1c1c"; sc.beginPath(); sc.ellipse(3, 1, 7, 4.5, 0, 0, Math.PI * 2); sc.fill();
+    sc.fillStyle = "#666"; sc.beginPath(); sc.ellipse(4, -0.5, 3, 1.3, 0, 0, Math.PI * 2); sc.fill();
+  } else {
+    sc.fillStyle = "#cfd5da"; sc.strokeStyle = "#7d858c"; sc.lineWidth = 1;
+    sc.beginPath(); sc.moveTo(-1, -2); sc.lineTo(club === "SW" ? 8 : 9, -1); sc.lineTo(club === "SW" ? 8 : 9, 3); sc.lineTo(-1, 3); sc.closePath(); sc.fill(); sc.stroke();
+  }
+  sc.restore();
+  // 왼팔 (앞쪽) + 장갑 낀 손
+  const eL = elbow(g.shL, g.hands, 16, 16.5);
+  limb([g.shL, eL], SHIRT, 6); limb([eL, g.hands], SKIN, 5);
+  sc.fillStyle = "#fff"; sc.strokeStyle = "#999"; sc.lineWidth = 1;
+  sc.beginPath(); sc.arc(g.hands.x, g.hands.y, 3.8, 0, Math.PI * 2); sc.fill(); sc.stroke();
+}
+
+function drawMeter() {
+  const mx = 300, my = 20, mw = 400, mh = 22;
+  // 0 지점 위치: 정확도 구간이 왼쪽에 있음
+  const zeroX = mx + mw * (ACC_ZONE / (1 + ACC_ZONE));
+  const posX = p => zeroX + (mx + mw - zeroX) * p;
+  sc.fillStyle = "rgba(0,0,0,.45)"; sc.fillRect(mx - 6, my - 6, mw + 12, mh + 30);
+  const grad = sc.createLinearGradient(zeroX, 0, mx + mw, 0);
+  grad.addColorStop(0, "#3fa34d"); grad.addColorStop(0.7, "#f2c94c"); grad.addColorStop(1, "#e74c3c");
+  sc.fillStyle = "#555"; sc.fillRect(mx, my, mw, mh);
+  sc.fillStyle = grad; sc.fillRect(zeroX, my, mx + mw - zeroX, mh);
+  sc.fillStyle = "#2c6fbf"; sc.fillRect(mx, my, zeroX - mx, mh);
+  // 눈금
+  sc.fillStyle = "#fff"; sc.font = "11px sans-serif"; sc.textAlign = "center";
+  [0.25, 0.5, 0.75, 1].forEach(p => { sc.fillRect(posX(p) - 0.5, my, 1, mh); sc.fillText(p * 100 + "%", posX(p), my + mh + 13); });
+  // 정확도 라인
+  sc.fillStyle = "#fff"; sc.fillRect(zeroX - 1.5, my - 4, 3, mh + 8);
+  // 선택된 파워 표시
+  if (state === "accuracy" || state === "flying" || state === "rolling" || state === "done") {
+    sc.fillStyle = "#fff"; sc.beginPath();
+    sc.moveTo(posX(power), my - 2); sc.lineTo(posX(power) - 5, my - 9); sc.lineTo(posX(power) + 5, my - 9); sc.fill();
+  }
+  // 움직이는 마커
+  if (state === "power" || state === "accuracy") {
+    sc.fillStyle = "#111"; sc.fillRect(posX(meterPos) - 2, my - 3, 4, mh + 6);
+  }
+  sc.textAlign = "left"; sc.font = "13px 'Malgun Gothic', sans-serif"; sc.fillStyle = "#fff";
+  const hint = { idle: "Space / 클릭: 백스윙 시작", power: "다시 눌러 파워 결정!", accuracy: "흰 선에서 임팩트!",
+                 flying: "", rolling: "", done: "Space / 클릭: 다음 샷" }[state];
+  sc.fillText(hint, mx - 290, my + 15);
+}
+
+function drawSide() {
+  if (putting) { drawPutt(); return; }
+  // 하늘
+  const sky = sc.createLinearGradient(0, 0, 0, GROUND);
+  sky.addColorStop(0, "#7cb6e8"); sky.addColorStop(1, "#cfe8f7");
+  sc.fillStyle = sky; sc.fillRect(0, 0, W, GROUND);
+  // 먼 산
+  sc.fillStyle = "#9fc3a8";
+  sc.beginPath(); sc.moveTo(0, GROUND);
+  for (let i = 0; i <= W; i += 40) sc.lineTo(i, GROUND - 30 - Math.sin(i / 90) * 18 - Math.sin(i / 33) * 6);
+  sc.lineTo(W, GROUND); sc.fill();
+  // 잔디
+  sc.fillStyle = "#4f9a4a"; sc.fillRect(0, GROUND, W, H - GROUND);
+  for (let i = 0; i < W; i += 60) { sc.fillStyle = (i / 60) % 2 ? "#4f9a4a" : "#57a552"; sc.fillRect(i, GROUND, 60, H - GROUND); }
+  if (bunker) {
+    // 모래 벙커 + 턱
+    sc.fillStyle = "#e3cf98";
+    sc.beginPath(); sc.moveTo(sx(-22), GROUND); sc.quadraticCurveTo(sx(-8), GROUND + 18, sx(LIP_X - 1), GROUND + 2);
+    sc.lineTo(sx(LIP_X - 1), GROUND); sc.fill();
+    sc.fillStyle = "#4a8f45";
+    sc.beginPath(); sc.moveTo(sx(LIP_X - 2), GROUND); sc.quadraticCurveTo(sx(LIP_X), GROUND - 2 * LIP_H * PX * Y_EXAG, sx(LIP_X + 5), GROUND); sc.fill();
+    sc.fillStyle = "#e3cf98"; sc.fillRect(sx(-22), GROUND - 1, sx(LIP_X - 1.5) - sx(-22), 3);
+    sc.fillStyle = "#c8b37c"; sc.font = "bold 12px 'Malgun Gothic', sans-serif"; sc.textAlign = "left";
+    sc.fillText("벙커", sx(-22), GROUND + 50);
+  } else {
+    // 티 박스
+    sc.fillStyle = "#3d7d3a"; sc.fillRect(sx(-20), GROUND, sx(8) - sx(-20), 6);
+  }
+  // 거리 표지판
+  sc.font = "12px sans-serif"; sc.textAlign = "center";
+  for (let d = 50; d <= 300; d += 50) {
+    sc.fillStyle = "#fff"; sc.fillRect(sx(d) - 14, GROUND + 14, 28, 18);
+    sc.fillStyle = "#2a4a2f"; sc.fillText(d, sx(d), GROUND + 27);
+    sc.strokeStyle = "rgba(255,255,255,.35)"; sc.beginPath(); sc.moveTo(sx(d), GROUND); sc.lineTo(sx(d), GROUND + 12); sc.stroke();
+  }
+  sc.fillStyle = "#fff"; sc.textAlign = "left"; sc.fillText("(m)", sx(300) - 4, GROUND + 50);
+  // 목표 그린 + 깃발
+  sc.fillStyle = "#7fd36f"; sc.beginPath(); sc.ellipse(sx(target), GROUND + 2, 10 * PX, 5, 0, 0, Math.PI * 2); sc.fill();
+  drawFlag(sc, sx(target), GROUND, 46, "#e74c3c");
+  sc.fillStyle = "#fff"; sc.textAlign = "center"; sc.font = "bold 12px sans-serif";
+  sc.fillText(target + "m", sx(target), GROUND - 52);
+
+  drawGolfer();
+
+  // 궤적
+  if (trail.length > 1) {
+    sc.strokeStyle = "rgba(255,255,255,.85)"; sc.lineWidth = 2; sc.setLineDash([4, 4]);
+    sc.beginPath(); sc.moveTo(sx(trail[0].x), sy(trail[0].y));
+    trail.forEach(p => sc.lineTo(sx(p.x), sy(p.y))); sc.stroke(); sc.setLineDash([]);
+  }
+  // 공
+  const b = ball || { x: 0, y: 0 };
+  // 티 (공이 떠난 뒤에도 남아 있음)
+  if (teeOn()) {
+    const tx = sx(0), top = GROUND - TEE_PX + 1;
+    sc.strokeStyle = "#e8d9a8"; sc.lineWidth = 2; sc.lineCap = "butt";
+    sc.beginPath(); sc.moveTo(tx, GROUND + 1); sc.lineTo(tx, top + 2); sc.stroke();
+    sc.fillStyle = "#f4ead0"; sc.beginPath(); sc.moveTo(tx - 3.5, top - 1); sc.lineTo(tx + 3.5, top - 1); sc.lineTo(tx + 1, top + 3); sc.lineTo(tx - 1, top + 3); sc.closePath(); sc.fill();
+  }
+  const ballTee = teePx() * Math.max(0, 1 - b.x);      // 티에서 출발하는 순간만 공이 떠 있음
+  sc.fillStyle = "rgba(0,0,0,.25)"; sc.beginPath(); sc.ellipse(sx(b.x), GROUND + 1, 4, 1.5, 0, 0, Math.PI * 2); sc.fill();
+  sc.fillStyle = "#fff"; sc.beginPath(); sc.arc(sx(b.x), sy(b.y) - 3 - ballTee, 3.5, 0, Math.PI * 2); sc.fill();
+  // 캐리 지점 표시
+  if (carry) { sc.fillStyle = "#f2c94c"; sc.beginPath(); sc.arc(sx(carry.x), GROUND, 3, 0, Math.PI * 2); sc.fill(); }
+
+  // 모래 튀는 효과
+  particles.forEach(p => { sc.globalAlpha = Math.max(0, Math.min(1, p.life)); sc.fillStyle = p.color; sc.fillRect(p.x, p.y, p.s, p.s); });
+  sc.globalAlpha = 1;
+
+  drawMeter();
+
+  // 실시간 정보
+  if (ball) {
+    sc.fillStyle = "rgba(0,0,0,.45)"; sc.fillRect(W - 210, 70, 200, 92);
+    sc.fillStyle = "#fff"; sc.font = "13px 'Malgun Gothic', sans-serif"; sc.textAlign = "left";
+    sc.fillText(`파워: ${(power * 100).toFixed(0)}%   임팩트: ${accText()}`, W - 200, 90);
+    sc.fillText(`캐리: ${carry ? carry.x.toFixed(1) + " m" : "-"}`, W - 200, 110);
+    sc.fillText(`거리: ${ball.x.toFixed(1)} m   높이: ${ball.y.toFixed(1)} m`, W - 200, 130);
+    sc.fillText(`좌우: ${sideText(ball.z)} m`, W - 200, 150);
+  }
+  // 메시지
+  if (messageTimer > 0) {
+    sc.globalAlpha = Math.min(1, messageTimer);
+    sc.fillStyle = "#fff"; sc.strokeStyle = "#1d2b22"; sc.lineWidth = 5;
+    sc.font = "bold 34px 'Malgun Gothic', sans-serif"; sc.textAlign = "center";
+    sc.strokeText(message, W / 2, 130); sc.fillText(message, W / 2, 130);
+    sc.globalAlpha = 1;
+  }
+}
+
+function accText() {
+  const a = Math.abs(accErr);
+  if (a < 0.12) return "퍼펙트";
+  if (a < 0.4) return accErr > 0 ? "약한 슬라이스" : "약한 훅";
+  return accErr > 0 ? "슬라이스" : "훅";
+}
+
+function drawTop() {
+  const w = topv.width, h = topv.height;
+  tc.fillStyle = "#3c7d3a"; tc.fillRect(0, 0, w, h);
+  // 페어웨이
+  tc.fillStyle = "#58a552"; tc.fillRect(sx(0), tz(-25), w, tz(25) - tz(-25));
+  // 거리선
+  tc.strokeStyle = "rgba(255,255,255,.25)"; tc.lineWidth = 1;
+  tc.font = "11px sans-serif"; tc.fillStyle = "rgba(255,255,255,.7)"; tc.textAlign = "center";
+  for (let d = 50; d <= 300; d += 50) {
+    tc.beginPath(); tc.moveTo(sx(d), 0); tc.lineTo(sx(d), h); tc.stroke();
+    tc.fillText(d + "m", sx(d), 12);
+  }
+  if (bunker) {
+    tc.fillStyle = "#e3cf98"; tc.beginPath(); tc.ellipse(sx(-8), TOP_MID, 14 * PX, 14 * Z_PX, 0, 0, Math.PI * 2); tc.fill();
+  }
+  // 중앙선 & 조준선
+  tc.strokeStyle = "rgba(255,255,255,.3)"; tc.setLineDash([6, 6]);
+  tc.beginPath(); tc.moveTo(sx(0), TOP_MID); tc.lineTo(w, TOP_MID); tc.stroke();
+  const ar = aim * Math.PI / 180;
+  tc.strokeStyle = "rgba(242,201,76,.8)";
+  tc.beginPath(); tc.moveTo(sx(0), TOP_MID); tc.lineTo(sx(300 * Math.cos(ar)), tz(300 * Math.sin(ar))); tc.stroke();
+  tc.setLineDash([]);
+  // 그린과 핀
+  tc.fillStyle = "#7fd36f"; tc.beginPath(); tc.ellipse(sx(target), TOP_MID, 10 * PX, 10 * Z_PX, 0, 0, Math.PI * 2); tc.fill();
+  tc.strokeStyle = "rgba(255,255,255,.5)";
+  tc.beginPath(); tc.ellipse(sx(target), TOP_MID, 2 * PX, 2 * Z_PX, 0, 0, Math.PI * 2); tc.stroke();
+  tc.fillStyle = "#e74c3c"; tc.beginPath(); tc.arc(sx(target), TOP_MID, 3, 0, Math.PI * 2); tc.fill();
+  // 이전 샷 낙하 지점 (현재 클럽)
+  shots.filter(s => s.club === club).slice(-10).forEach(s => {
+    tc.fillStyle = "rgba(255,255,255,.35)"; tc.beginPath(); tc.arc(sx(s.total), tz(s.side), 2.5, 0, Math.PI * 2); tc.fill();
+  });
+  // 궤적
+  if (trail.length > 1) {
+    tc.strokeStyle = "#fff"; tc.lineWidth = 1.5;
+    tc.beginPath(); tc.moveTo(sx(trail[0].x), tz(trail[0].z));
+    trail.forEach(p => tc.lineTo(sx(p.x), tz(p.z))); tc.stroke();
+  }
+  const b = ball || { x: 0, z: 0 };
+  tc.fillStyle = "#fff"; tc.beginPath(); tc.arc(sx(b.x), tz(b.z), 3.5, 0, Math.PI * 2); tc.fill();
+  tc.fillStyle = "rgba(255,255,255,.8)"; tc.textAlign = "left"; tc.font = "11px 'Malgun Gothic', sans-serif";
+  tc.fillText("위에서 본 모습", 8, h - 8);
+}
+
+function spawnSand(pw) {
+  const n = 30 + Math.round(50 * pw);
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + rand(-0.9, 0.6), sp = rand(80, 260) * (0.5 + pw);
+    particles.push({ x: sx(0) + rand(-4, 4), y: GROUND - 2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+                     s: rand(1.5, 3.5), life: rand(0.6, 1.2), color: Math.random() < 0.5 ? "#e8d6a0" : "#cdb57a" });
+  }
+}
+
+// ---------- 퍼팅 모드 ----------
+const PUTT_FRIC = 0.6, PUTT_MAXD = 16, HOLE_R = 0.17, CAPTURE_V = 2.2;   // 마찰(m/s²), 풀파워 거리(m), 홀 반경(m), 홀인 가능 최대 속도(m/s)
+const PUT_X0 = 90, PUT_PX = 62;
+const pxx = x => PUT_X0 + x * PUT_PX, pzz = z => H / 2 + z * PUT_PX;
+
+function setPutting(on) {
+  if (state !== "idle" && state !== "done") return;
+  if (on === putting) return;
+  putting = on;
+  if (on) {
+    prevClub = club; club = "PT";
+    if (bunker) { bunker = false; const bb = document.getElementById("bunker"); bb.textContent = "⛱ 벙커 모드 꺼짐 [B]"; bb.classList.remove("on"); }
+  } else {
+    club = prevClub;
+  }
+  aim = 0; updateAim();
+  document.querySelectorAll(".club").forEach(b => b.classList.toggle("active", !on && b.dataset.club === club));
+  const pb = document.getElementById("putting");
+  pb.textContent = on ? "⛳ 퍼팅 모드 켜짐 [P]" : "⛳ 퍼팅 모드 꺼짐 [P]";
+  pb.classList.toggle("on", on);
+  topv.style.display = on ? "none" : "block";
+  document.getElementById("windLabel").textContent = on ? "경사:" : "바람:";
+  sfx.blip();
+  refreshEnv();
+  newTarget();
+  resetShot();
+}
+
+function launchPutt(err) {
+  const a = (aim + err * 1.5) * Math.PI / 180;                       // 타이밍이 어긋나면 방향이 틀어짐
+  const v = Math.sqrt(2 * PUTT_FRIC * PUTT_MAXD * power);          // 파워 ≈ 굴러가는 거리에 비례
+  ball = { x: 0, y: 0, z: 0, vx: v * Math.cos(a), vy: 0, vz: v * Math.sin(a), spin: 0 };
+  trail = [{ x: 0, y: 0, z: 0 }];
+  carry = null;
+  state = "rolling";
+  sfx.putt(power);
+}
+
+function puttStep(dt) {
+  const b = ball;
+  const v = Math.hypot(b.vx, b.vz);
+  if (v < 0.05) { puttFinish(false); return; }
+  // 마찰(속도 반대 방향) + 경사(내리막 쪽으로 가속)
+  b.vx += (putSlope.x - PUTT_FRIC * b.vx / v) * dt;
+  b.vz += (putSlope.z - PUTT_FRIC * b.vz / v) * dt;
+  b.x += b.vx * dt; b.z += b.vz * dt;
+  trail.push({ x: b.x, y: 0, z: b.z });
+  // 홀컵: 느리게 들어오면 들어가고, 빠르면 스치고 지나감
+  if (Math.hypot(b.x - target, b.z) < HOLE_R && Math.hypot(b.vx, b.vz) < CAPTURE_V) {
+    b.x = target; b.z = 0; b.vx = b.vz = 0;
+    puttHoled = true; sfx.cup(); puttFinish(true); return;
+  }
+  if (b.x > 22 || b.x < -6 || Math.abs(b.z) > 6) puttFinish(false);
+}
+
+function puttFinish(holed) {
+  state = "done";
+  const d = Math.hypot(ball.x - target, ball.z);
+  const pts = holed ? 100 : Math.max(0, Math.round(70 - 35 * d));
+  totalScore += pts;
+  document.getElementById("score").textContent = totalScore;
+  message = holed ? "⛳ 홀인!" : d < 0.4 ? "아깝다! 탭인 거리" : ball.x > target ? "너무 길었어요" : "짧았어요";
+  messageTimer = 3;
+  sfx.result(pts, holed);
+  shots.push({ club: "PT", bunker: false, carry: ball.x, total: ball.x, side: ball.z, toTarget: d, pts });
+  renderTables();
+}
+
+function arrow(x, y, ang, len) {
+  const dx = Math.cos(ang), dy = Math.sin(ang);
+  const x1 = x - dx * len / 2, y1 = y - dy * len / 2, x2 = x + dx * len / 2, y2 = y + dy * len / 2;
+  sc.beginPath(); sc.moveTo(x1, y1); sc.lineTo(x2, y2);
+  sc.moveTo(x2, y2); sc.lineTo(x2 - dx * 8 - dy * 5, y2 - dy * 8 + dx * 5);
+  sc.moveTo(x2, y2); sc.lineTo(x2 - dx * 8 + dy * 5, y2 - dy * 8 - dx * 5);
+  sc.stroke();
+}
+
+// 현재 조준·파워로 정확히 쳤을 때 공이 굴러갈 경로 계산 (실제 물리와 같은 식)
+function puttPreview(pw, aimDeg) {
+  const a = aimDeg * Math.PI / 180, v0 = Math.sqrt(2 * PUTT_FRIC * PUTT_MAXD * pw);
+  let x = 0, z = 0, vx = v0 * Math.cos(a), vz = v0 * Math.sin(a), holed = false;
+  const pts = [{ x, z }], dt = 0.02;
+  for (let i = 0; i < 1500; i++) {
+    const v = Math.hypot(vx, vz);
+    if (v < 0.05) break;
+    vx += (putSlope.x - PUTT_FRIC * vx / v) * dt; vz += (putSlope.z - PUTT_FRIC * vz / v) * dt;
+    x += vx * dt; z += vz * dt;
+    pts.push({ x, z });
+    if (Math.hypot(x - target, z) < HOLE_R && Math.hypot(vx, vz) < CAPTURE_V) { holed = true; break; }
+    if (x > 22 || x < -6 || Math.abs(z) > 6) break;
+  }
+  return { pts, holed };
+}
+
+function drawPutt() {
+  // 그린
+  sc.fillStyle = "#2c6a31"; sc.fillRect(0, 0, W, H);
+  sc.save(); sc.beginPath(); sc.roundRect(14, 14, W - 28, H - 28, 40); sc.clip();
+  for (let i = 0; i < W; i += 50) { sc.fillStyle = (i / 50) % 2 ? "#69bd5c" : "#62b455"; sc.fillRect(i, 0, 50, H); }
+  sc.restore();
+  // 거리 눈금
+  sc.font = "11px sans-serif"; sc.textAlign = "center";
+  for (let m = 1; m <= 14; m++) {
+    sc.strokeStyle = "rgba(255,255,255,.12)"; sc.lineWidth = 1;
+    sc.beginPath(); sc.moveTo(pxx(m), 24); sc.lineTo(pxx(m), H - 24); sc.stroke();
+    sc.fillStyle = "rgba(255,255,255,.6)"; sc.fillText(m + "m", pxx(m), H - 28);
+  }
+  // 경사 화살표 (공이 휘어 흐르는 방향)
+  const mag = Math.hypot(putSlope.x, putSlope.z);
+  if (mag > 0.01) {
+    const ang = Math.atan2(putSlope.z, putSlope.x), len = 12 + 80 * mag;
+    sc.strokeStyle = "rgba(255,255,255,.3)"; sc.lineWidth = 2; sc.lineCap = "round";
+    for (let gx = 190; gx < W - 50; gx += 130) for (let gz = 80; gz < H - 40; gz += 95) arrow(gx + (gz % 2) * 20, gz, ang, len);
+  }
+  // 조준선
+  const ready = state === "idle" || state === "power" || state === "accuracy";
+  const ar = aim * Math.PI / 180;
+  if (ready) {
+    sc.strokeStyle = "rgba(242,201,76,.85)"; sc.lineWidth = 2; sc.setLineDash([8, 7]);
+    sc.beginPath(); sc.moveTo(pxx(0), pzz(0)); sc.lineTo(pxx(0) + Math.cos(ar) * 16 * PUT_PX, pzz(0) + Math.sin(ar) * 16 * PUT_PX); sc.stroke();
+    sc.setLineDash([]);
+  }
+  // 예상 경로 (스윙 전: 홀 근처에 멈출 정도의 기준 파워 / 파워 조절 중: 지금 게이지 / 파워 결정 후: 선택한 파워)
+  if (ready) {
+    const pw = state === "power" ? Math.max(0.05, meterPos) : state === "accuracy" ? power : Math.min(1, (target + 0.6) / PUTT_MAXD);
+    const pv = puttPreview(pw, aim);
+    sc.strokeStyle = pv.holed ? "rgba(120,235,255,.95)" : "rgba(120,200,255,.85)"; sc.lineWidth = 2.5; sc.setLineDash([2, 6]); sc.lineCap = "round";
+    sc.beginPath(); sc.moveTo(pxx(0), pzz(0));
+    pv.pts.forEach(p => sc.lineTo(pxx(p.x), pzz(p.z))); sc.stroke(); sc.setLineDash([]);
+    const e = pv.pts[pv.pts.length - 1];
+    sc.strokeStyle = sc.fillStyle = "rgba(120,220,255,.9)"; sc.lineWidth = 2;
+    sc.beginPath(); sc.arc(pxx(e.x), pzz(e.z), 4, 0, Math.PI * 2); pv.holed ? sc.fill() : sc.stroke();
+    sc.font = "12px 'Malgun Gothic', sans-serif"; sc.textAlign = "left"; sc.fillStyle = "rgba(255,255,255,.9)";
+    sc.fillText(pv.holed ? "예상: 홀인!" : `예상 멈춤: 홀에서 ${Math.hypot(e.x - target, e.z).toFixed(1)}m`, 30, 40);
+  }
+  // 홀컵
+  const hx = pxx(target), hz = pzz(0), hr = HOLE_R * PUT_PX;
+  sc.fillStyle = "#151515"; sc.beginPath(); sc.arc(hx, hz, hr, 0, Math.PI * 2); sc.fill();
+  sc.strokeStyle = "#f2f2f2"; sc.lineWidth = 2; sc.beginPath(); sc.arc(hx, hz, hr + 1.5, 0, Math.PI * 2); sc.stroke();
+  sc.fillStyle = "#fff"; sc.font = "bold 13px 'Malgun Gothic', sans-serif"; sc.fillText(target.toFixed(1) + " m", hx, hz - 18);
+  // 궤적
+  if (trail.length > 1) {
+    sc.strokeStyle = "rgba(255,255,255,.85)"; sc.lineWidth = 2; sc.setLineDash([4, 4]);
+    sc.beginPath(); sc.moveTo(pxx(trail[0].x), pzz(trail[0].z));
+    trail.forEach(p => sc.lineTo(pxx(p.x), pzz(p.z))); sc.stroke(); sc.setLineDash([]);
+  }
+  // 공
+  const b = ball || { x: 0, z: 0 };
+  if (!(state === "done" && puttHoled)) {
+    sc.fillStyle = "rgba(0,0,0,.25)"; sc.beginPath(); sc.ellipse(pxx(b.x) + 1.5, pzz(b.z) + 2.5, 5, 3, 0, 0, Math.PI * 2); sc.fill();
+    sc.fillStyle = "#fff"; sc.strokeStyle = "#bbb"; sc.lineWidth = 1;
+    sc.beginPath(); sc.arc(pxx(b.x), pzz(b.z), 4.6, 0, Math.PI * 2); sc.fill(); sc.stroke();
+  }
+  // 퍼터: 공 뒤에서 앞뒤로 흔들리는 헤드 (위에서 본 모습)
+  if (ready || (follow && follow.t < 0.7)) {
+    const s = swingPose().s, u = s * 55 - 10;
+    const dx = Math.cos(ar), dy = Math.sin(ar);
+    const cx = pxx(0) + dx * u, cy = pzz(0) + dy * u;
+    sc.save(); sc.translate(cx, cy); sc.rotate(ar);
+    sc.strokeStyle = "#9aa3ab"; sc.lineWidth = 3; sc.beginPath(); sc.moveTo(-2, 0); sc.lineTo(-20, 62); sc.stroke();
+    sc.fillStyle = "#222"; sc.beginPath(); sc.arc(-20, 62, 3.5, 0, Math.PI * 2); sc.fill();
+    sc.fillStyle = "#c9ced3"; sc.strokeStyle = "#6f777e"; sc.lineWidth = 1;
+    sc.fillRect(-3.5, -11, 7, 22); sc.strokeRect(-3.5, -11, 7, 22);
+    sc.restore();
+  }
+
+  drawMeter();
+
+  // 실시간 정보
+  sc.fillStyle = "rgba(0,0,0,.45)"; sc.fillRect(W - 210, 70, 200, 70);
+  sc.fillStyle = "#fff"; sc.font = "13px 'Malgun Gothic', sans-serif"; sc.textAlign = "left";
+  sc.fillText(`홀까지: ${Math.hypot(b.x - target, b.z).toFixed(2)} m`, W - 200, 90);
+  sc.fillText(`경사: ${slopeText()}`, W - 200, 110);
+  sc.fillText(`조준: ${aim === 0 ? "정면" : (aim > 0 ? "오른쪽 " : "왼쪽 ") + Math.abs(aim) + "°"}`, W - 200, 130);
+  // 메시지
+  if (messageTimer > 0) {
+    sc.globalAlpha = Math.min(1, messageTimer);
+    sc.fillStyle = "#fff"; sc.strokeStyle = "#1d2b22"; sc.lineWidth = 5;
+    sc.font = "bold 34px 'Malgun Gothic', sans-serif"; sc.textAlign = "center";
+    sc.strokeText(message, W / 2, 130); sc.fillText(message, W / 2, 130);
+    sc.globalAlpha = 1;
+  }
+}
+
+// ---------- 루프 ----------
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const c = CLUBS[club];
+  if (state === "power") {
+    meterPos += meterDir * c.meter * dt;
+    if (meterPos >= 1) { meterPos = 1; meterDir = -1; }
+    if (meterDir < 0 && meterPos <= 0) { meterPos = 0; meterDir = 1; }   // 파워를 안 정하면 계속 왕복
+  } else if (state === "accuracy") {
+    meterPos -= c.meter * 1.2 * dt;
+    if (meterPos <= -ACC_ZONE) hit(-1);   // 놓치면 큰 훅
+  } else if (state === "flying" || state === "rolling") {
+    const sim = dt * TIME_SCALE, sub = 8;
+    for (let i = 0; i < sub && (state === "flying" || state === "rolling"); i++) step(sim / sub);
+  }
+  particles.forEach(p => { p.vy += 500 * dt; p.x += p.vx * dt; p.y = Math.min(GROUND, p.y + p.vy * dt); p.life -= dt; });
+  particles = particles.filter(p => p.life > 0);
+  if (follow) follow.t += dt;
+  if (messageTimer > 0) messageTimer -= dt;
+  drawSide(); drawTop();
+  requestAnimationFrame(loop);
+}
+
+// ---------- 입력 ----------
+document.querySelectorAll(".club").forEach(b => b.addEventListener("click", () => { selectClub(b.dataset.club); b.blur(); }));
+document.getElementById("newTarget").addEventListener("click", e => { if (state === "idle" || state === "done") newTarget(); e.target.blur(); });
+side.addEventListener("mousedown", () => { sfx.init(); swingInput(); });
+document.addEventListener("pointerdown", () => sfx.init());
+function toggleMute() {
+  sfx.init();
+  const m = sfx.toggle();
+  document.getElementById("mute").textContent = m ? "🔇 소리 꺼짐 [M]" : "🔊 소리 켜짐 [M]";
+}
+document.getElementById("putting").addEventListener("click", e => { sfx.init(); setPutting(!putting); e.target.blur(); });
+document.getElementById("mute").addEventListener("click", e => { toggleMute(); e.target.blur(); });
+document.getElementById("bunker").addEventListener("click", e => { sfx.init(); toggleBunker(); e.target.blur(); });
+document.addEventListener("keydown", e => {
+  sfx.init();
+  if (e.key === "m" || e.key === "M") { toggleMute(); return; }
+  if (e.key === "b" || e.key === "B") { toggleBunker(); return; }
+  if (e.key === "p" || e.key === "P") { setPutting(!putting); return; }
+  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) swingInput(); }
+  else if (e.key === "1") selectClub("D");
+  else if (e.key === "2") selectClub("SW");
+  else if (e.key === "3") selectClub("I7");
+  else if (e.key === "r" || e.key === "R") { if (state === "idle" || state === "done") newTarget(); }
+  else if (e.key === "ArrowLeft" && (state === "idle" || state === "done")) { aim = Math.max(putting ? -12 : -10, aim - (putting ? 0.5 : 1)); updateAim(); }
+  else if (e.key === "ArrowRight" && (state === "idle" || state === "done")) { aim = Math.min(putting ? 12 : 10, aim + (putting ? 0.5 : 1)); updateAim(); }
+});
+
+selectClub("D");
+newWind();
+renderTables();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>

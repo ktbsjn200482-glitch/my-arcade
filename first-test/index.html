@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>안녕하세요, 클로드코드!</title>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 75% 15%, rgba(110, 70, 180, 0.45) 0%, transparent 45%),
+        radial-gradient(ellipse at 15% 85%, rgba(30, 90, 150, 0.45) 0%, transparent 50%),
+        linear-gradient(180deg, #03040f 0%, #0a0f2e 60%, #141a45 100%);
+      font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    }
+    h1 {
+      font-size: clamp(2rem, 8vw, 6rem);
+      color: #fff;
+      text-shadow: 0 0 12px rgba(255, 230, 150, 0.8), 0 0 30px rgba(140, 160, 255, 0.6);
+      text-align: center;
+      margin: 0;
+      padding: 1rem;
+    }
+    main {
+      text-align: center;
+      position: relative;
+      z-index: 2;
+    }
+    #clock {
+      width: min(60vw, 45vh, 320px);
+      height: auto;
+      display: block;
+      margin: 0 auto;
+      filter: drop-shadow(0 0 16px rgba(255, 240, 180, 0.6));
+    }
+
+    /* 우주 배경 */
+    #stars {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+    }
+    #planet {
+      position: fixed;
+      top: 8vh;
+      left: 6vw;
+      width: clamp(80px, 12vw, 180px);
+      z-index: 0;
+      opacity: 0.9;
+    }
+
+    /* 하늘을 나는 증기기관차 */
+    #train {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: clamp(220px, 32vw, 420px);
+      z-index: 1;
+      animation: fly 22s linear infinite;
+    }
+    #train svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      overflow: visible;
+      transform: rotate(-14deg);
+      filter: drop-shadow(0 0 8px rgba(255, 230, 160, 0.5));
+    }
+    #train .trail {
+      position: absolute;
+      right: 96%;
+      top: 62%;
+      width: 70vw;
+      height: 4px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, transparent, rgba(255, 235, 170, 0.9));
+      box-shadow: 0 0 10px 2px rgba(255, 230, 150, 0.6);
+      transform-origin: right center;
+      transform: rotate(-14deg);
+    }
+    #train .smoke {
+      position: absolute;
+      left: 80%;
+      top: 2%;
+      width: 6%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: rgba(230, 235, 255, 0.7);
+      animation: puff 1.8s ease-out infinite;
+    }
+    #train .smoke:nth-of-type(2) { animation-delay: 0.6s; }
+    #train .smoke:nth-of-type(3) { animation-delay: 1.2s; }
+    @keyframes fly {
+      from { transform: translate(-45vw, 78vh); }
+      to   { transform: translate(115vw, 2vh); }
+    }
+    @keyframes puff {
+      from { transform: translate(0, 0) scale(0.6); opacity: 0.9; }
+      to   { transform: translate(-260%, -180%) scale(2.4); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #train, #train .smoke { animation: none; }
+      #train { transform: translate(8vw, 70vh); }
+    }
+    #santa {
+      --size: min(27vw, 20vh, 144px);
+      width: var(--size);
+      height: auto;
+      display: block;
+      margin: 0 auto calc(var(--size) * -0.12);
+      position: relative;
+      z-index: 1;
+    }
+    #date {
+      font-size: clamp(1rem, 3vw, 1.75rem);
+      color: #dfe5ff;
+      text-shadow: 0 0 8px rgba(140, 160, 255, 0.7);
+      margin: 0.75rem 0 0;
+    }
+    .face { fill: #fff; stroke: #333; stroke-width: 3; }
+    .tick { stroke: #333; stroke-linecap: round; }
+    .tick.major { stroke-width: 3; }
+    .tick.minor { stroke-width: 1; stroke: #999; }
+    .num { font-size: 13px; fill: #333; text-anchor: middle; dominant-baseline: central; }
+    .hand { stroke-linecap: round; }
+    #hour { stroke: #333; stroke-width: 6; }
+    #minute { stroke: #333; stroke-width: 4; }
+    #second { stroke: #e53935; stroke-width: 1.5; }
+    .pin { fill: #e53935; }
+  </style>
+</head>
+<body>
+  <canvas id="stars" aria-hidden="true"></canvas>
+
+  <svg id="planet" viewBox="0 0 200 120" aria-hidden="true">
+    <defs>
+      <radialGradient id="planetFill" cx="35%" cy="35%" r="70%">
+        <stop offset="0%" stop-color="#ffd59e"/>
+        <stop offset="60%" stop-color="#d9824a"/>
+        <stop offset="100%" stop-color="#6b3020"/>
+      </radialGradient>
+    </defs>
+    <ellipse cx="100" cy="60" rx="95" ry="16" fill="none" stroke="#e8cfa0" stroke-width="5" opacity="0.5"/>
+    <circle cx="100" cy="60" r="42" fill="url(#planetFill)"/>
+    <path d="M5,60 A95,16 0 0 0 195,60" fill="none" stroke="#f3dcae" stroke-width="5" opacity="0.85"/>
+  </svg>
+
+  <div id="train" aria-hidden="true">
+    <div class="trail"></div>
+    <span class="smoke"></span>
+    <span class="smoke"></span>
+    <span class="smoke"></span>
+    <svg viewBox="0 0 360 80">
+      <defs>
+        <linearGradient id="beam" x1="0" x2="1">
+          <stop offset="0%" stop-color="#fff6b0" stop-opacity="0.8"/>
+          <stop offset="100%" stop-color="#fff6b0" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <!-- 객차 2량 -->
+      <g>
+        <rect x="0" y="24" width="100" height="34" rx="6" fill="#1d2a5c" stroke="#8fa3ff" stroke-width="1.5"/>
+        <rect x="10" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="28" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="46" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="64" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="82" y="31" width="10" height="11" rx="2" fill="#ffe082"/>
+        <circle cx="20" cy="62" r="7" fill="#333" stroke="#bbb" stroke-width="2"/>
+        <circle cx="80" cy="62" r="7" fill="#333" stroke="#bbb" stroke-width="2"/>
+      </g>
+      <rect x="100" y="44" width="10" height="4" fill="#888"/>
+      <g>
+        <rect x="110" y="24" width="100" height="34" rx="6" fill="#1d2a5c" stroke="#8fa3ff" stroke-width="1.5"/>
+        <rect x="120" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="138" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="156" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="174" y="31" width="12" height="11" rx="2" fill="#ffe082"/>
+        <rect x="192" y="31" width="10" height="11" rx="2" fill="#ffe082"/>
+        <circle cx="130" cy="62" r="7" fill="#333" stroke="#bbb" stroke-width="2"/>
+        <circle cx="190" cy="62" r="7" fill="#333" stroke="#bbb" stroke-width="2"/>
+      </g>
+      <rect x="210" y="44" width="10" height="4" fill="#888"/>
+      <!-- 증기기관차 -->
+      <g>
+        <polygon points="350,40 355,40 360,60 350,60" fill="#555"/>
+        <rect x="220" y="14" width="36" height="44" rx="3" fill="#2b2b2b" stroke="#777" stroke-width="1.5"/>
+        <rect x="228" y="21" width="20" height="14" rx="2" fill="#ffe082"/>
+        <rect x="252" y="28" width="96" height="30" rx="13" fill="#1f1f1f" stroke="#777" stroke-width="1.5"/>
+        <rect x="252" y="48" width="96" height="5" fill="#c62828"/>
+        <rect x="296" y="8" width="14" height="22" rx="2" fill="#2b2b2b" stroke="#777" stroke-width="1.5"/>
+        <rect x="292" y="6" width="22" height="5" rx="2" fill="#444"/>
+        <circle cx="275" cy="27" r="5" fill="#b8860b"/>
+        <circle cx="342" cy="38" r="5" fill="#fff6a0"/>
+        <polygon points="345,34 400,20 400,58 345,42" fill="url(#beam)"/>
+        <circle cx="236" cy="62" r="7" fill="#333" stroke="#bbb" stroke-width="2"/>
+        <circle cx="274" cy="61" r="9" fill="#333" stroke="#bbb" stroke-width="2"/>
+        <circle cx="300" cy="61" r="9" fill="#333" stroke="#bbb" stroke-width="2"/>
+        <circle cx="326" cy="61" r="9" fill="#333" stroke="#bbb" stroke-width="2"/>
+        <rect x="274" y="59" width="52" height="3" fill="#c0c0c0"/>
+      </g>
+    </svg>
+  </div>
+
+  <main>
+    <h1>안녕하세요, 클로드코드!</h1>
+    <svg id="santa" viewBox="0 0 120 110" role="img" aria-label="산타 할아버지">
+      <!-- 얼굴 -->
+      <circle cx="60" cy="68" r="22" fill="#ffd7b5"/>
+      <circle cx="47" cy="74" r="4" fill="#f8b4b4"/>
+      <circle cx="73" cy="74" r="4" fill="#f8b4b4"/>
+      <!-- 수염 -->
+      <path d="M35,68 Q36,108 60,108 Q84,108 85,68 Q74,86 60,82 Q46,86 35,68 Z" fill="#fff" stroke="#ddd" stroke-width="1"/>
+      <!-- 콧수염 -->
+      <ellipse cx="53" cy="80" rx="8" ry="4.5" fill="#fff" stroke="#ddd" stroke-width="1"/>
+      <ellipse cx="67" cy="80" rx="8" ry="4.5" fill="#fff" stroke="#ddd" stroke-width="1"/>
+      <!-- 코와 눈 -->
+      <circle cx="60" cy="74" r="4" fill="#f28b82"/>
+      <circle cx="52" cy="65" r="2.5" fill="#333"/>
+      <circle cx="68" cy="65" r="2.5" fill="#333"/>
+      <!-- 모자 -->
+      <path d="M28,50 C34,16 68,2 98,22 L92,50 Z" fill="#e53935"/>
+      <circle cx="99" cy="24" r="7" fill="#fff" stroke="#ddd" stroke-width="1"/>
+      <rect x="22" y="44" width="76" height="13" rx="6.5" fill="#fff" stroke="#ddd" stroke-width="1"/>
+    </svg>
+    <svg id="clock" viewBox="0 0 200 200" role="img" aria-label="현재 시간">
+      <circle class="face" cx="100" cy="100" r="95"/>
+      <g id="ticks"></g>
+      <line id="hour" class="hand" x1="100" y1="100" x2="100" y2="55"/>
+      <line id="minute" class="hand" x1="100" y1="100" x2="100" y2="30"/>
+      <line id="second" class="hand" x1="100" y1="115" x2="100" y2="22"/>
+      <circle class="pin" cx="100" cy="100" r="4"/>
+    </svg>
+    <p id="date"></p>
+  </main>
+  <script>
+    // 반짝이는 별과 별똥별
+    (function () {
+      const canvas = document.getElementById("stars");
+      const ctx = canvas.getContext("2d");
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let stars = [], w = 0, h = 0, meteor = null;
+
+      function resize() {
+        const dpr = window.devicePixelRatio || 1;
+        w = window.innerWidth; h = window.innerHeight;
+        canvas.width = w * dpr; canvas.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const count = Math.round((w * h) / 4000);
+        stars = Array.from({ length: count }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          r: Math.random() * 1.4 + 0.2,
+          phase: Math.random() * Math.PI * 2,
+          speed: Math.random() * 0.002 + 0.0008
+        }));
+      }
+
+      function draw(t) {
+        ctx.clearRect(0, 0, w, h);
+        for (const s of stars) {
+          const a = reduce ? 0.8 : 0.35 + 0.65 * Math.abs(Math.sin(s.phase + t * s.speed));
+          ctx.globalAlpha = a;
+          ctx.fillStyle = "#fff";
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        if (!reduce) {
+          if (!meteor && Math.random() < 0.004) {
+            meteor = { x: Math.random() * w * 0.8 + w * 0.2, y: Math.random() * h * 0.3, life: 1 };
+          }
+          if (meteor) {
+            const len = 120;
+            const g = ctx.createLinearGradient(meteor.x, meteor.y, meteor.x + len, meteor.y - len * 0.5);
+            g.addColorStop(0, "rgba(255,255,255,0.9)");
+            g.addColorStop(1, "rgba(255,255,255,0)");
+            ctx.globalAlpha = meteor.life;
+            ctx.strokeStyle = g;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(meteor.x, meteor.y);
+            ctx.lineTo(meteor.x + len, meteor.y - len * 0.5);
+            ctx.stroke();
+            meteor.x -= 9; meteor.y += 4.5; meteor.life -= 0.015;
+            if (meteor.life <= 0) meteor = null;
+          }
+        }
+        ctx.globalAlpha = 1;
+        if (!reduce) requestAnimationFrame(draw);
+      }
+
+      resize();
+      window.addEventListener("resize", () => { resize(); if (reduce) draw(0); });
+      if (reduce) draw(0); else requestAnimationFrame(draw);
+    })();
+
+    const NS = "http://www.w3.org/2000/svg";
+    const ticks = document.getElementById("ticks");
+
+    // 눈금 60개와 숫자 1~12
+    for (let i = 0; i < 60; i++) {
+      const major = i % 5 === 0;
+      const line = document.createElementNS(NS, "line");
+      line.setAttribute("x1", 100);
+      line.setAttribute("y1", major ? 10 : 12);
+      line.setAttribute("x2", 100);
+      line.setAttribute("y2", 18);
+      line.setAttribute("class", "tick " + (major ? "major" : "minor"));
+      line.setAttribute("transform", `rotate(${i * 6} 100 100)`);
+      ticks.appendChild(line);
+    }
+    for (let n = 1; n <= 12; n++) {
+      const angle = (n * 30 - 90) * Math.PI / 180;
+      const text = document.createElementNS(NS, "text");
+      text.setAttribute("x", 100 + 70 * Math.cos(angle));
+      text.setAttribute("y", 100 + 70 * Math.sin(angle));
+      text.setAttribute("class", "num");
+      text.textContent = n;
+      ticks.appendChild(text);
+    }
+
+    const hour = document.getElementById("hour");
+    const minute = document.getElementById("minute");
+    const second = document.getElementById("second");
+    const clock = document.getElementById("clock");
+    const dateEl = document.getElementById("date");
+
+    function updateClock() {
+      const now = new Date();
+      const s = now.getSeconds();
+      const m = now.getMinutes() + s / 60;
+      const h = (now.getHours() % 12) + m / 60;
+      hour.setAttribute("transform", `rotate(${h * 30} 100 100)`);
+      minute.setAttribute("transform", `rotate(${m * 6} 100 100)`);
+      second.setAttribute("transform", `rotate(${s * 6} 100 100)`);
+      clock.setAttribute("aria-label", "현재 시간 " + now.toLocaleTimeString("ko-KR"));
+      dateEl.textContent = now.toLocaleDateString("ko-KR", {
+        year: "numeric", month: "long", day: "numeric", weekday: "long"
+      });
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+  </script>
+</body>
+</html>

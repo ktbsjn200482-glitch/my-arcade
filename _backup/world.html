@@ -1,0 +1,1594 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>해변 섬 미니 RPG</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #8fd3f4; font-family: sans-serif; }
+    #info {
+      position: fixed; top: 12px; left: 12px;
+      padding: 8px 12px; border-radius: 8px;
+      background: rgba(0, 0, 0, 0.45); color: #fff;
+      font-size: 14px; line-height: 1.5;
+    }
+    #hud {
+      position: fixed; top: 12px; right: 12px; text-align: right;
+      padding: 8px 14px; border-radius: 8px;
+      background: rgba(0, 0, 0, 0.45); color: #fff;
+    }
+    #hearts { font-size: 26px; color: #ff4d6d; letter-spacing: 2px; }
+    #kills { font-size: 16px; font-weight: bold; margin-top: 2px; }
+    #damage {
+      position: fixed; inset: 0; pointer-events: none;
+      box-shadow: inset 0 0 120px 40px rgba(255, 0, 0, 0.6);
+      opacity: 0; transition: opacity 0.25s;
+    }
+    #overlay {
+      position: fixed; inset: 0; display: none;
+      align-items: center; justify-content: center; flex-direction: column;
+      background: rgba(0, 20, 40, 0.45); color: #fff; text-align: center;
+    }
+    #overlay.show { display: flex; }
+    #overlay-title { font-size: 56px; font-weight: 900; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.35); }
+    #overlay.clear #overlay-title { color: #ffe066; }
+    #overlay.over #overlay-title { color: #ff6b6b; }
+    #overlay-text { font-size: 20px; margin: 10px 0 24px; }
+    #restart {
+      font-size: 20px; font-weight: bold; padding: 12px 32px; border: 0; border-radius: 999px;
+      background: #ffd166; color: #3d2c00; cursor: pointer; box-shadow: 0 4px 0 #c99a2e;
+    }
+    #restart:hover { background: #ffe08a; }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <b>해변 섬 미니 RPG</b> — 섬의 몬스터를 모두 물리치세요!<br />
+    이동: WASD / 방향키 · 공격: 스페이스바<br />
+    C키: 카메라 전환 — 지금 보는 대상: <b id="cam">플레이어</b>
+  </div>
+  <div id="hud"><div id="hearts"></div><div id="kills"></div></div>
+  <div id="damage"></div>
+  <div id="overlay">
+    <div id="overlay-title"></div>
+    <div id="overlay-text"></div>
+    <button id="restart">다시 하기 (Enter)</button>
+  </div>
+
+  <script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // ── 장면(Scene) ────────────────────────────────
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8fd3f4);       // 하늘색 배경
+    scene.fog = new THREE.Fog(0x8fd3f4, 40, 90);         // 멀리 있는 바다는 흐리게
+
+    // ── 렌더러 ─────────────────────────────────────
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    // ── 쿼터뷰 카메라 (위 대각선 45°) ──────────────
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
+    const CAMERA_OFFSET = new THREE.Vector3(18, 20, 18); // 플레이어 기준 카메라 위치
+    camera.position.copy(CAMERA_OFFSET);
+    camera.lookAt(0, 0, 0);
+
+    // ── 조명 ───────────────────────────────────────
+    // 은은한 주변광 (하늘색 위 / 모래색 아래)
+    const hemiLight = new THREE.HemisphereLight(0xcfefff, 0xf2d9a0, 0.8);
+    scene.add(hemiLight);
+
+    // 햇빛 (방향광 + 그림자)
+    const sun = new THREE.DirectionalLight(0xfff4d6, 1.6);
+    sun.position.set(15, 25, 8);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -28;   // 섬 바깥 보트까지 그림자가 닿도록
+    sun.shadow.camera.right = 28;
+    sun.shadow.camera.top = 28;
+    sun.shadow.camera.bottom = -28;
+    scene.add(sun);
+
+    // ── 바다: 넓고 파란 평면 ───────────────────────
+    const sea = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 200, 100, 100),   // 잘게 나눠야 물결을 만들 수 있음
+      new THREE.MeshStandardMaterial({ color: 0x1e88c8, roughness: 0.3, metalness: 0.1, flatShading: true })
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.receiveShadow = true;
+    scene.add(sea);
+
+    // ── 섬: 울퉁불퉁한 원형 모래 지형 ──────────────
+    // 원의 둘레를 사인 곡선으로 흔들어서 자연스러운 섬 모양 만들기
+    function islandRadius(angle, base) {
+      return base
+        + Math.sin(angle * 3) * 1.2
+        + Math.sin(angle * 5 + 1) * 0.6
+        + Math.cos(angle * 7) * 0.3;
+    }
+
+    function makeIslandShape(base) {
+      const shape = new THREE.Shape();
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const r = islandRadius(a, base);
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) shape.moveTo(x, y); else shape.lineTo(x, y);
+      }
+      return shape;
+    }
+
+    // 얕은 물 (섬 둘레의 밝은 청록색 띠)
+    const shallow = new THREE.Mesh(
+      new THREE.ShapeGeometry(makeIslandShape(13.5)),
+      new THREE.MeshStandardMaterial({ color: 0x4fd1d9, roughness: 0.4, transparent: true, opacity: 0.85 })
+    );
+    shallow.rotation.x = -Math.PI / 2;
+    shallow.position.y = 0.02;
+    shallow.receiveShadow = true;
+    scene.add(shallow);
+
+    // 모래 섬 본체 (모양을 위로 살짝 돌출)
+    const island = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(makeIslandShape(11), {
+        depth: 0.6,
+        bevelEnabled: true,
+        bevelThickness: 0.4,
+        bevelSize: 0.8,
+        bevelSegments: 4,
+      }),
+      new THREE.MeshStandardMaterial({ color: 0xf2d38b, roughness: 0.95 })
+    );
+    island.rotation.x = -Math.PI / 2;  // 눕히기
+    island.position.y = -0.2;
+    island.receiveShadow = true;
+    scene.add(island);
+
+    const GROUND_Y = 0.8; // 섬 윗면 높이 (캐릭터가 서는 곳)
+
+    // ══════════════════════════════════════════════
+    //  2단계: 소품
+    // ══════════════════════════════════════════════
+
+    // ── 도우미 함수 ───────────────────────────────
+    // 항상 같은 배치가 나오도록 "정해진 순서의 무작위 수"
+    function makeRandom(seed) {
+      return () => {
+        seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+    const rand = makeRandom(2026);
+
+    // 3단계에서 쓰는 목록: 부딪히는 물체(원기둥 모양으로 단순화), 흔들릴 야자수
+    const obstacles = [];   // { x, z, r }
+    const palms = [];
+    const addObstacle = (pos, r) => obstacles.push({ x: pos.x, z: pos.z, r });
+
+    // 섬 가장자리까지의 거리 (각도 a 방향). 섬 모양은 눕히면서 위아래가 뒤집혀 -a 를 씀
+    const edgeAt = (a) => islandRadius(-a, 11);
+    // 섬 중심에서 각도 a, 거리 r 위치
+    const polar = (a, r, y = GROUND_Y) => new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+
+    // 모든 조각에 그림자 켜기
+    function withShadow(obj) {
+      obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      return obj;
+    }
+    const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+
+    // ── 야자수 ────────────────────────────────────
+    const trunkMats = [mat(0x8b5a2b), mat(0x9c6b3a)];
+    const leafMat = mat(0x2e9e44, { side: THREE.DoubleSide, roughness: 0.6 });
+    const leafDarkMat = mat(0x23803a, { side: THREE.DoubleSide, roughness: 0.6 });
+    const coconutMat = mat(0x5b3a1e);
+
+    // 잎 하나: 길쭉한 잎 모양을 위로 살짝 솟았다가 아래로 축 늘어지게 휘기
+    function makeLeafGeometry(len, width) {
+      const s = new THREE.Shape();
+      s.moveTo(0, 0);
+      s.quadraticCurveTo(width, len * 0.35, 0, len);
+      s.quadraticCurveTo(-width, len * 0.35, 0, 0);
+      const geo = new THREE.ShapeGeometry(s, 10);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const sx = pos.getX(i), sy = pos.getY(i);
+        const t = sy / len;
+        pos.setXYZ(i, sx, 0.5 * t - 1.6 * t * t, sy); // 바깥(+z)으로 뻗으며 아래로 처짐
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    const leafGeo = makeLeafGeometry(2.8, 0.55);
+
+    function makePalm(height, lean, leanDir) {
+      const palm = new THREE.Group();
+      // 줄기: 살짝 휘어진 곡선을 따라 마디를 쌓기 (위로 갈수록 가늘게)
+      const top = new THREE.Vector3(lean, height, 0);
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, height * 0.6, 0), top
+      );
+      const N = 9;
+      for (let i = 0; i < N; i++) {
+        const p0 = curve.getPoint(i / N), p1 = curve.getPoint((i + 1) / N);
+        const dir = p1.clone().sub(p0);
+        const r0 = 0.3 - 0.13 * (i / N), r1 = 0.3 - 0.13 * ((i + 1) / N);
+        const seg = new THREE.Mesh(
+          new THREE.CylinderGeometry(r1, r0 * 1.08, dir.length() * 1.04, 10),
+          trunkMats[i % 2]
+        );
+        seg.position.copy(p0).addScaledVector(dir, 0.5);
+        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+        palm.add(seg);
+      }
+      // 잎 다발
+      const crown = new THREE.Group();
+      crown.position.copy(top);
+      const count = 8;
+      for (let i = 0; i < count; i++) {
+        const leaf = new THREE.Mesh(leafGeo, i % 2 ? leafMat : leafDarkMat);
+        leaf.rotation.y = (i / count) * Math.PI * 2 + rand() * 0.3;
+        leaf.rotation.x = -0.15 + rand() * 0.3;
+        leaf.scale.setScalar(0.85 + rand() * 0.3);
+        crown.add(leaf);
+      }
+      // 코코넛
+      for (let i = 0; i < 3; i++) {
+        const c = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 8), coconutMat);
+        const a = (i / 3) * Math.PI * 2;
+        c.position.set(Math.cos(a) * 0.2, -0.2, Math.sin(a) * 0.2);
+        crown.add(c);
+      }
+      palm.add(crown);
+      palm.rotation.y = leanDir;
+      palm.userData.crown = crown;
+      palm.userData.sway = rand() * Math.PI * 2;   // 야자수마다 흔들리는 박자를 다르게
+      return withShadow(palm);
+    }
+
+    // 플레이어 앞(카메라 쪽)은 비워서 시야를 가리지 않게
+    const palmAngles = [-0.2, 1.9, 2.6, 3.4, 4.3, 5.4];
+    for (const a of palmAngles) {
+      const palm = makePalm(4.2 + rand() * 1.6, 0.6 + rand() * 0.9, -a); // 바다 쪽으로 기울기
+      palm.position.copy(polar(a, edgeAt(a) - 2.0));
+      scene.add(palm);
+      palms.push(palm);
+      addObstacle(palm.position, 0.4);
+    }
+
+    // ── 나무 부두 ─────────────────────────────────
+    const PIER_ANGLE = -3.3;          // 기본 화면 왼쪽 위
+    const plankMats = [mat(0xa0703c), mat(0x8f6233), mat(0xb07e46)];
+    const postMat = mat(0x5e3d1f);
+
+    function makePier(length) {
+      const pier = new THREE.Group();
+      const deckY = 0.72;
+      const plankCount = Math.round(length / 0.5);
+      for (let i = 0; i < plankCount; i++) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.12, 0.44), plankMats[i % 3]);
+        plank.position.set((rand() - 0.5) * 0.06, deckY, i * 0.5 + 0.25);
+        plank.rotation.y = (rand() - 0.5) * 0.03;
+        pier.add(plank);
+      }
+      // 판자를 받치는 긴 들보 2개
+      for (const x of [-0.7, 0.7]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, length), postMat);
+        beam.position.set(x, deckY - 0.15, length / 2);
+        pier.add(beam);
+      }
+      // 물속 기둥 (2칸마다 양쪽)
+      for (let z = 1.5; z <= length; z += 2.2) {
+        for (const x of [-1.05, 1.05]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.15, 2.2, 8), postMat);
+          post.position.set(x, deckY - 0.75, z);
+          pier.add(post);
+        }
+      }
+      // 끝의 배 묶는 말뚝 + 밧줄
+      for (const x of [-0.8, 0.8]) {
+        const bollard = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 0.45, 10), postMat);
+        bollard.position.set(x, deckY + 0.28, length - 0.3);
+        pier.add(bollard);
+        const rope = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.035, 6, 14), mat(0xe8d8a8));
+        rope.rotation.x = Math.PI / 2;
+        rope.position.set(x, deckY + 0.3, length - 0.3);
+        pier.add(rope);
+      }
+      return withShadow(pier);
+    }
+
+    const pierLen = 9;
+    const pier = makePier(pierLen);
+    const pierDir = new THREE.Vector3(Math.cos(PIER_ANGLE), 0, Math.sin(PIER_ANGLE));
+    pier.position.copy(polar(PIER_ANGLE, edgeAt(PIER_ANGLE) - 1.2, 0));
+    pier.rotation.y = Math.atan2(pierDir.x, pierDir.z);
+    scene.add(pier);
+
+    // ── 나무 상자 ─────────────────────────────────
+    const crateMat = mat(0xc8954f);
+    const crateEdgeMat = mat(0x7a5128);
+    function makeCrate(s) {
+      const crate = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(s, s, s), crateMat);
+      box.position.y = s / 2;
+      crate.add(box);
+      // 모서리 테두리 12개
+      const t = s * 0.1, h = s / 2;
+      const edges = [
+        [s + t, t, t, 0, h, h], [s + t, t, t, 0, h, -h], [s + t, t, t, 0, -h, h], [s + t, t, t, 0, -h, -h],
+        [t, s + t, t, h, 0, h], [t, s + t, t, -h, 0, h], [t, s + t, t, h, 0, -h], [t, s + t, t, -h, 0, -h],
+        [t, t, s + t, h, h, 0], [t, t, s + t, -h, h, 0], [t, t, s + t, h, -h, 0], [t, t, s + t, -h, -h, 0],
+      ];
+      for (const [w, hh, d, x, y, z] of edges) {
+        const e = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), crateEdgeMat);
+        e.position.set(x, y + h, z);
+        crate.add(e);
+      }
+      // 가운데 대각선 판자 (앞뒤)
+      for (const z of [h + 0.01, -h - 0.01]) {
+        const diag = new THREE.Mesh(new THREE.BoxGeometry(s * 1.3, t * 0.8, 0.02), crateEdgeMat);
+        diag.position.set(0, h, z);
+        diag.rotation.z = Math.PI / 4;
+        crate.add(diag);
+      }
+      return withShadow(crate);
+    }
+
+    function placeCrate(size, worldPos, rotY) {
+      const c = makeCrate(size);
+      c.position.copy(worldPos);
+      c.rotation.y = rotY;
+      scene.add(c);
+      addObstacle(worldPos, size * 0.75);
+      return c;
+    }
+    // 부두 위 상자 2개 (하나는 쌓기)
+    const onPier = (along, side, y) =>
+      pier.localToWorld(new THREE.Vector3(side, y, along));
+    pier.updateMatrixWorld();
+    placeCrate(0.8, onPier(5.5, 0.45, 0.78), pier.rotation.y + 0.2);
+    placeCrate(0.8, onPier(5.6, 0.45, 1.58), pier.rotation.y - 0.15);
+    placeCrate(0.7, onPier(6.6, -0.5, 0.78), pier.rotation.y + 0.5);
+    // 야자수 옆 상자 더미
+    placeCrate(0.9, polar(2.75, edgeAt(2.75) - 3.2), 0.3);
+    placeCrate(0.7, polar(2.88, edgeAt(2.88) - 3.0), -0.4);
+
+    // ── 바위 ──────────────────────────────────────
+    const rockMats = [mat(0x8a8f96, { flatShading: true }), mat(0x6f747a, { flatShading: true })];
+    function placeRock(a, r, size) {
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(size, 0), rockMats[Math.floor(rand() * 2)]);
+      rock.scale.set(1 + rand() * 0.4, 0.55 + rand() * 0.3, 0.8 + rand() * 0.4);
+      rock.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
+      const onLand = r < edgeAt(a) - 0.3;
+      rock.position.copy(polar(a, r, onLand ? GROUND_Y + size * 0.25 : 0.1));
+      scene.add(withShadow(rock));
+      if (onLand) addObstacle(rock.position, size * 1.1);
+    }
+    // 바닷가 얕은 물에 큰 바위
+    for (const [a, size] of [[0.15, 1.0], [0.35, 0.6], [2.35, 0.9], [4.0, 1.1], [4.12, 0.55], [5.85, 0.8]]) {
+      placeRock(a, edgeAt(a) + 1.3 + rand() * 0.6, size);
+    }
+    // 모래 위 작은 바위
+    for (const a of [1.3, 3.0, 3.8, 5.0]) placeRock(a, edgeAt(a) - 1.0, 0.35 + rand() * 0.2);
+
+    // ── 조개와 불가사리 ───────────────────────────
+    const shellMats = [mat(0xffc8c8), mat(0xfff0d8), mat(0xffd9a8)];
+    const shellGeo = new THREE.SphereGeometry(0.16, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+    const starShape = new THREE.Shape();
+    for (let i = 0; i <= 10; i++) {
+      const r = i % 2 === 0 ? 0.3 : 0.12;
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const starGeo = new THREE.ExtrudeGeometry(starShape, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2 });
+    const starMats = [mat(0xff7f3f), mat(0xff5d73)];
+
+    for (let i = 0; i < 16; i++) {
+      const a = rand() * Math.PI * 2;
+      const r = edgeAt(a) - 0.4 - rand() * 2.2;      // 물가 근처 모래
+      if (i % 3 === 0) {
+        const star = new THREE.Mesh(starGeo, starMats[i % 2]);
+        star.rotation.set(-Math.PI / 2, 0, rand() * Math.PI);
+        star.position.copy(polar(a, r, GROUND_Y + 0.02));
+        scene.add(withShadow(star));
+      } else {
+        const shell = new THREE.Mesh(shellGeo, shellMats[i % 3]);
+        shell.material = shell.material.clone();
+        shell.material.flatShading = true;           // 각진 면 = 조개 줄무늬 느낌
+        shell.scale.set(1, 0.4, 0.85);
+        shell.rotation.y = rand() * Math.PI * 2;
+        shell.position.copy(polar(a, r, GROUND_Y));
+        scene.add(withShadow(shell));
+      }
+    }
+
+    // ── 파라솔과 비치 타월 ────────────────────────
+    function makeParasol() {
+      const g = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.6, 8), mat(0xeeeeee));
+      pole.position.y = 1.3;
+      g.add(pole);
+      const wedges = 8;
+      for (let i = 0; i < wedges; i++) {
+        const w = new THREE.Mesh(
+          new THREE.ConeGeometry(1.7, 0.6, 2, 1, true, (i / wedges) * Math.PI * 2, (Math.PI * 2) / wedges),
+          mat(i % 2 ? 0xffffff : 0xf25c54, { side: THREE.DoubleSide })
+        );
+        w.position.y = 2.5;
+        g.add(w);
+      }
+      g.rotation.z = 0.12;
+      return withShadow(g);
+    }
+    const parasol = makeParasol();
+    parasol.position.copy(polar(2.2, 6.5));
+    scene.add(parasol);
+    addObstacle(parasol.position, 0.3);
+
+    const towel = new THREE.Group();
+    for (let i = 0; i < 5; i++) {   // 줄무늬 타월
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.03, 0.38), mat(i % 2 ? 0xffffff : 0x3a86ff));
+      stripe.position.set(0, 0.015, (i - 2) * 0.38);
+      towel.add(stripe);
+    }
+    towel.position.copy(polar(2.2, 6.5)).add(new THREE.Vector3(1.0, 0, 0.8));
+    towel.rotation.y = 0.5;
+    scene.add(withShadow(towel));
+
+    // ── 플레이어 캐릭터 (앞쪽 = +z) ───────────────
+    // 걷기·공격 동작을 위해 팔다리는 관절(피벗) 그룹에 붙임
+    const playerSkin = mat(0xf1c27d, { roughness: 0.7 });
+    const player = new THREE.Group();      // 위치·방향
+    const pBody = new THREE.Group();       // 몸 전체 (통통 튀기·기울기)
+    player.add(pBody);
+    const pRig = {};                        // 움직일 관절 모음
+    {
+      const add = (parent, geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); parent.add(o); return o; };
+      const tunic = mat(0x2a9d8f), pants = mat(0x264653), leather = mat(0x6b4226), black = mat(0x111111);
+      const gold = mat(0xe9c46a, { metalness: 0.6, roughness: 0.3 });
+      const steel = mat(0xb0b5bb, { metalness: 0.7, roughness: 0.3 });
+
+      // 다리 (엉덩이 관절)
+      pRig.legs = [-1, 1].map((s) => {
+        const hip = new THREE.Group();
+        hip.position.set(0.15 * s, 0.7, 0);
+        add(hip, new THREE.CapsuleGeometry(0.11, 0.35, 4, 8), pants, 0, -0.25, 0);
+        add(hip, new THREE.BoxGeometry(0.22, 0.2, 0.34), leather, 0, -0.6, 0.04);   // 장화
+        pBody.add(hip);
+        return hip;
+      });
+
+      add(pBody, new THREE.CapsuleGeometry(0.3, 0.4, 6, 12), tunic, 0, 1.05, 0);    // 몸통(튜닉)
+      add(pBody, new THREE.CylinderGeometry(0.315, 0.315, 0.1, 16), leather, 0, 0.85, 0); // 허리띠
+      add(pBody, new THREE.BoxGeometry(0.14, 0.12, 0.05), gold, 0, 0.85, 0.31);     // 버클
+
+      // 팔 (어깨 관절) : 오른팔(-x)은 검, 왼팔(+x)은 방패
+      pRig.arms = [-1, 1].map((s) => {
+        const shoulder = new THREE.Group();
+        shoulder.position.set(0.4 * s, 1.3, 0);
+        shoulder.rotation.z = 0.15 * s;
+        add(shoulder, new THREE.CapsuleGeometry(0.09, 0.4, 4, 8), tunic, 0, -0.22, 0);
+        add(shoulder, new THREE.SphereGeometry(0.1, 10, 8), playerSkin, 0, -0.52, 0.02); // 손
+        pBody.add(shoulder);
+        return shoulder;
+      });
+
+      add(pBody, new THREE.SphereGeometry(0.3, 20, 16), playerSkin, 0, 1.72, 0);    // 머리
+      add(pBody, new THREE.SphereGeometry(0.31, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2.2), mat(0x4a2c17), 0, 1.74, -0.02); // 머리카락
+      add(pBody, new THREE.CylinderGeometry(0.315, 0.315, 0.09, 20), mat(0xe63946), 0, 1.82, 0); // 빨간 두건
+      for (const s of [-1, 1]) {
+        const tail = add(pBody, new THREE.BoxGeometry(0.06, 0.22, 0.04), mat(0xe63946), 0.06 * s, 1.7, -0.32);
+        tail.rotation.z = 0.35 * s;
+        add(pBody, new THREE.SphereGeometry(0.045, 8, 6), black, 0.11 * s, 1.72, 0.27);  // 눈
+      }
+      add(pBody, new THREE.SphereGeometry(0.04, 8, 6), mat(0xe09f6a), 0, 1.66, 0.3);   // 코
+
+      // 검: 오른손에 쥠
+      const sword = new THREE.Group();
+      sword.position.set(0, -0.52, 0.02);
+      sword.rotation.x = Math.PI / 2.6;            // 앞으로 비스듬히
+      add(sword, new THREE.CylinderGeometry(0.035, 0.035, 0.22, 8), leather, 0, 0, 0);       // 손잡이
+      add(sword, new THREE.BoxGeometry(0.28, 0.05, 0.08), gold, 0, 0.13, 0);                 // 날밑
+      pRig.blade = add(sword, new THREE.BoxGeometry(0.1, 0.75, 0.03), mat(0xd9dde3, { metalness: 0.7, roughness: 0.25 }), 0, 0.53, 0); // 칼날
+      pRig.arms[0].add(sword);
+      pRig.sword = sword;
+
+      // 방패: 왼팔에 낌
+      const shield = new THREE.Group();
+      shield.position.set(0.12, -0.3, 0.05);
+      shield.rotation.z = Math.PI / 2;
+      const board = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.06, 20), mat(0x9c6b3a));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.035, 6, 24), steel);
+      rim.rotation.x = Math.PI / 2;
+      const boss = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), steel);
+      boss.position.y = 0.04;
+      shield.add(board, rim, boss);
+      pRig.arms[1].add(shield);
+    }
+    player.position.set(0, GROUND_Y, 0);
+    scene.add(withShadow(player));
+
+    // ── 몬스터 ────────────────────────────────────
+    // 3단계(움직임) · 4단계(전투)에서 쓰도록 목록에 모아 둠
+    const monsters = [];
+    const eyeWhite = mat(0xffffff, { roughness: 0.3 });
+    const eyeBlack = mat(0x111111, { roughness: 0.3 });
+
+    function makeCrab() {
+      const crab = new THREE.Group();
+      const shell = mat(0xe4572e, { roughness: 0.5 });
+      const shellDark = mat(0xb8401f, { roughness: 0.5 });
+      const add = (geo, m, x, y, z) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); crab.add(o); return o; };
+
+      const body = add(new THREE.SphereGeometry(0.6, 20, 14), shell, 0, 0.5, 0);
+      body.scale.set(1, 0.5, 0.78);
+      for (const [x, z, r] of [[-0.25, -0.1, 0.12], [0.2, 0.05, 0.1], [0.02, -0.25, 0.09]]) {   // 등 무늬
+        const spot = add(new THREE.SphereGeometry(r, 10, 6), shellDark, x, 0.75, z);
+        spot.scale.y = 0.3;
+      }
+      for (const s of [-1, 1]) {
+        // 눈자루 + 눈
+        const stalk = add(new THREE.CylinderGeometry(0.035, 0.04, 0.35, 6), shell, 0.17 * s, 0.88, 0.3);
+        stalk.rotation.z = -0.15 * s;
+        add(new THREE.SphereGeometry(0.1, 12, 10), eyeWhite, 0.2 * s, 1.07, 0.3);
+        add(new THREE.SphereGeometry(0.05, 8, 6), eyeBlack, 0.2 * s, 1.08, 0.39);
+        // 성난 눈썹
+        const brow = add(new THREE.BoxGeometry(0.16, 0.035, 0.03), eyeBlack, 0.2 * s, 1.2, 0.36);
+        brow.rotation.z = 0.4 * s;
+        // 집게 팔
+        // 몸통 옆(어깨)에서 집게까지 정확히 이어지는 팔
+        const shoulderPt = new THREE.Vector3(0.45 * s, 0.5, 0.3);
+        const clawPt = new THREE.Vector3(0.82 * s, 0.62, 0.78);
+        const armDir = clawPt.clone().sub(shoulderPt);
+        const arm = add(new THREE.CylinderGeometry(0.07, 0.08, armDir.length(), 8), shell, 0, 0, 0);
+        arm.position.copy(shoulderPt).addScaledVector(armDir, 0.5);
+        arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir.normalize());
+        const claw = new THREE.Group();
+        claw.position.copy(clawPt);
+        const upper = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), shell);
+        upper.scale.set(0.75, 0.6, 1.25);
+        upper.position.y = 0.06;
+        upper.rotation.x = -0.35;
+        const lower = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), shellDark);
+        lower.scale.set(0.7, 0.5, 1.3);
+        lower.position.set(0, -0.08, 0.04);
+        lower.rotation.x = 0.4;                      // 살짝 벌린 집게
+        claw.add(upper, lower);
+        (crab.userData.pincers ||= []).push(lower);   // 3단계: 집게 딱딱
+        crab.add(claw);
+        // 다리 3쌍
+        for (let i = 0; i < 3; i++) {
+          const leg = add(new THREE.CylinderGeometry(0.04, 0.03, 0.62, 6), shell, 0.72 * s, 0.28, 0.15 - i * 0.28);
+          leg.rotation.set(0, 0, 0.95 * s);
+          leg.rotation.y = (i - 1) * 0.35 * s;
+          (crab.userData.legs ||= []).push({ leg, base: leg.rotation.y, phase: i * 2 + (s > 0 ? 1 : 0) }); // 3단계: 다리 꼼지락
+        }
+      }
+      return withShadow(crab);
+    }
+
+    function makeSlime(color) {
+      const slime = new THREE.Group();
+      const jelly = new THREE.MeshStandardMaterial({ color, roughness: 0.15, transparent: true, opacity: 0.82 });
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.62, 28, 20), jelly);
+      body.scale.set(1, 0.78, 1);
+      body.position.y = 0.46;
+      slime.add(body);
+      const core = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), mat(new THREE.Color(color).multiplyScalar(0.55)));
+      core.position.y = 0.42;
+      slime.add(core);
+      for (const s of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 10), eyeBlack);
+        eye.scale.set(0.7, 1.2, 0.5);
+        eye.position.set(0.17 * s, 0.58, 0.55);
+        slime.add(eye);
+        const glint = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+        glint.position.set(0.17 * s + 0.02, 0.62, 0.59);
+        slime.add(glint);
+      }
+      const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.07, 0.018, 6, 12, Math.PI), eyeBlack);
+      mouth.rotation.z = Math.PI;
+      mouth.position.set(0, 0.46, 0.6);
+      slime.add(mouth);
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8 }));
+      shine.scale.set(1, 0.6, 0.5);
+      shine.position.set(-0.28, 0.78, 0.33);
+      slime.add(shine);
+      withShadow(slime);
+      body.receiveShadow = false;
+      return slime;
+    }
+
+    const monsterSpots = [
+      { type: 'crab',  a: 0.0, r: 7.0 },
+      { type: 'crab',  a: 3.9, r: 6.0 },
+      { type: 'crab',  a: 5.15, r: 7.5 },
+      { type: 'slime', a: 2.95, r: 5.0, color: 0x5cd65c },
+      { type: 'slime', a: 4.75, r: 4.2, color: 0x6fa8ff },
+    ];
+    for (const m of monsterSpots) {
+      const mesh = m.type === 'crab' ? makeCrab() : makeSlime(m.color);
+      mesh.position.copy(polar(m.a, m.r));
+      mesh.rotation.y = Math.atan2(-mesh.position.x, -mesh.position.z);   // 플레이어(중앙)를 노려봄
+      // 맞았을 때 이 몬스터만 번쩍이도록 재질을 각자 복사
+      mesh.traverse((o) => { if (o.isMesh) o.material = o.material.clone(); });
+      scene.add(mesh);
+      const maxHp = m.type === 'crab' ? 3 : 2;
+      monsters.push({
+        mesh, type: m.type, spot: m, maxHp, hp: maxHp,
+        state: 'wander',             // wander(배회) · chase(추격) · dying(사라지는 중) · dead
+        wanderTarget: null, wanderTimer: 0,
+        speed: m.type === 'crab' ? 1.7 : 1.3,
+        hurt: 0,                     // 맞고 번쩍이는 시간
+        attackCd: 0,                 // 플레이어를 때린 뒤 쉬는 시간
+        knock: new THREE.Vector3(),  // 밀려나는 힘
+        anim: rand() * 10,           // 동작 박자
+        dieTime: 0,
+      });
+    }
+
+    // 발밑 시작 지점 표시 (원형 링)
+    const spawnRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.8, 1.0, 32),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6 })
+    );
+    spawnRing.rotation.x = -Math.PI / 2;
+    spawnRing.position.y = GROUND_Y + 0.01;
+    scene.add(spawnRing);
+
+    // ══════════════════════════════════════════════
+    //  해변 풍경: 수영하는 사람 + 모터보트
+    // ══════════════════════════════════════════════
+
+    // ── 물보라(하얀 거품) 풀: 미리 만들어 두고 재사용 ──
+    const foamGeo = new THREE.CircleGeometry(1, 20);
+    const foams = [];
+    for (let i = 0; i < 90; i++) {
+      const m = new THREE.Mesh(
+        foamGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false })
+      );
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = 0.08;
+      m.visible = false;
+      m.userData = { age: 0, life: 1, size: 0.3, grow: 1 };
+      scene.add(m);
+      foams.push(m);
+    }
+    let foamIndex = 0;
+    function spawnFoam(x, z, size, life, grow) {
+      const f = foams[foamIndex];
+      foamIndex = (foamIndex + 1) % foams.length;
+      f.position.x = x;
+      f.position.z = z;
+      f.visible = true;
+      Object.assign(f.userData, { age: 0, life, size, grow });
+    }
+    function updateFoams(dt) {
+      for (const f of foams) {
+        if (!f.visible) continue;
+        const d = f.userData;
+        d.age += dt;
+        if (d.age >= d.life) { f.visible = false; continue; }
+        const k = d.age / d.life;
+        f.scale.setScalar(d.size * (1 + k * d.grow));
+        f.material.opacity = 0.75 * (1 - k);
+      }
+    }
+
+    // ── 수영하는 사람 (접영) ───────────────────────
+    // 구조: swimmer(위치·방향) → torso(상체, 엉덩이 기준으로 들썩임)
+    //                          → legs(두 다리를 모아 돌핀킥)
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 });
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.5 });
+    const swimmer = new THREE.Group();
+    swimmer.scale.setScalar(1.4);
+    scene.add(swimmer);
+
+    // 상체: 엉덩이(원점)에서 앞쪽(+z)으로 뻗음
+    const torso = new THREE.Group();
+    swimmer.add(torso);
+
+    const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.55, 4, 12), skinMat);
+    chest.rotation.x = Math.PI / 2;
+    chest.position.z = 0.45;
+    chest.castShadow = true;
+    torso.add(chest);
+
+    const suit = new THREE.Mesh(new THREE.CapsuleGeometry(0.235, 0.2, 4, 12), suitMat); // 수영복
+    suit.rotation.x = Math.PI / 2;
+    suit.position.z = 0.05;
+    suit.castShadow = true;
+    torso.add(suit);
+
+    const head = new THREE.Group();
+    head.position.set(0, 0.06, 1.02);
+    torso.add(head);
+    head.add(new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), skinMat));
+    const cap = new THREE.Mesh(   // 빨간 수영모
+      new THREE.SphereGeometry(0.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.4 })
+    );
+    cap.rotation.x = Math.PI / 2.4;   // 엎드린 자세라 정수리가 앞쪽
+    head.add(cap);
+    const goggles = new THREE.Mesh(   // 수경
+      new THREE.BoxGeometry(0.3, 0.07, 0.06),
+      new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.6, roughness: 0.2 })
+    );
+    goggles.position.set(0, -0.1, 0.14);   // 얼굴은 아래·앞쪽
+    goggles.rotation.x = -0.8;
+    head.add(goggles);
+
+    // 팔: shoulder(옆으로 벌리기) → swing(앞뒤로 크게 돌리기) → 팔 + 손
+    function makeArm(side) {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(0.28 * side, 0.05, 0.75);
+      const swing = new THREE.Group();
+      shoulder.add(swing);
+      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.6, 4, 8), skinMat);
+      arm.position.y = -0.37;
+      arm.castShadow = true;
+      swing.add(arm);
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), skinMat);
+      hand.position.y = -0.75;
+      swing.add(hand);
+      torso.add(shoulder);
+      return { shoulder, swing, hand, side };
+    }
+    const arms = [makeArm(-1), makeArm(1)];
+
+    // 다리: 엉덩이 → 허벅지 → 무릎 → 정강이 → 발 (두 다리가 같이 움직임)
+    const legs = new THREE.Group();
+    swimmer.add(legs);
+    const feet = [];
+    for (const side of [-1, 1]) {
+      const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.38, 4, 8), skinMat);
+      thigh.position.set(0.11 * side, -0.27, 0);
+      thigh.castShadow = true;
+      legs.add(thigh);
+      const knee = new THREE.Group();
+      knee.position.set(0.11 * side, -0.52, 0);
+      legs.add(knee);
+      const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.38, 4, 8), skinMat);
+      shin.position.y = -0.24;
+      shin.castShadow = true;
+      knee.add(shin);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.22, 0.06), skinMat);
+      foot.position.set(0, -0.52, 0.02);
+      knee.add(foot);
+      feet.push({ knee, foot });
+    }
+
+    // ── 물방울(튀어 오르는 물) 풀 ─────────────────
+    const dropGeo = new THREE.SphereGeometry(0.05, 6, 4);
+    const dropMat = new THREE.MeshBasicMaterial({ color: 0xf2fcff, transparent: true, opacity: 0.9 }); // 반짝이는 흰 물방울
+    const drops = [];
+    for (let i = 0; i < 160; i++) {
+      const d = new THREE.Mesh(dropGeo, dropMat);
+      d.visible = false;
+      d.userData.v = new THREE.Vector3();
+      scene.add(d);
+      drops.push(d);
+    }
+    let dropIndex = 0;
+    function spawnDrops(pos, count, power, forward) {
+      for (let i = 0; i < count; i++) {
+        const d = drops[dropIndex];
+        dropIndex = (dropIndex + 1) % drops.length;
+        d.position.copy(pos);
+        d.position.y = Math.max(pos.y, 0.05);
+        d.userData.v.set(
+          (Math.random() - 0.5) * power + forward.x * power * 0.4,
+          power * (0.8 + Math.random() * 0.9),
+          (Math.random() - 0.5) * power + forward.z * power * 0.4
+        );
+        d.scale.setScalar(0.6 + Math.random() * 0.8);
+        d.visible = true;
+      }
+    }
+    function updateDrops(dt) {
+      for (const d of drops) {
+        if (!d.visible) continue;
+        d.userData.v.y -= 9.8 * dt;            // 중력
+        d.position.addScaledVector(d.userData.v, dt);
+        if (d.position.y < 0) {                // 물에 다시 떨어지면 작은 거품
+          d.visible = false;
+          spawnFoam(d.position.x, d.position.z, 0.12, 0.5, 1.5);
+        }
+      }
+    }
+
+    // ── 동그랗게 퍼지는 물결 풀 ───────────────────
+    const rippleGeo = new THREE.RingGeometry(0.85, 1, 40);
+    const ripples = [];
+    for (let i = 0; i < 24; i++) {
+      const r = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
+      r.rotation.x = -Math.PI / 2;
+      r.position.y = 0.09;
+      r.visible = false;
+      r.userData.age = 0;
+      scene.add(r);
+      ripples.push(r);
+    }
+    let rippleIndex = 0;
+    function spawnRipple(x, z) {
+      const r = ripples[rippleIndex];
+      rippleIndex = (rippleIndex + 1) % ripples.length;
+      r.position.x = x;
+      r.position.z = z;
+      r.userData.age = 0;
+      r.visible = true;
+    }
+    function updateRipples(dt) {
+      for (const r of ripples) {
+        if (!r.visible) continue;
+        r.userData.age += dt;
+        const k = r.userData.age / 1.8;
+        if (k >= 1) { r.visible = false; continue; }
+        r.scale.setScalar(0.4 + k * 2.6);
+        r.material.opacity = 0.6 * (1 - k);
+      }
+    }
+
+    // ── 접영 동작 ─────────────────────────────────
+    const SWIM_RADIUS = 16.5;   // 섬 둘레 얕은 물 바로 바깥
+    const CYCLE = 1.5;          // 한 번 팔을 돌리는 데 걸리는 시간(초)
+    const PULL_END = 0.55;      // 0~0.55: 물속 당기기, 0.55~1: 물 위로 팔 넘기기
+    const bump = (p, a, b) => (p > a && p < b ? Math.sin(Math.PI * (p - a) / (b - a)) : 0);
+    const tmp = new THREE.Vector3();
+    let prevP = 0;
+    let swimFoamTimer = 0;
+
+    function updateSwimmer(t, dt) {
+      const p = (t / CYCLE) % 1;   // 한 동작 안에서의 진행도 (0~1)
+
+      // 해안을 따라 왕복하며, 팔을 당길 때 앞으로 쭉 나아감
+      const surge = Math.sin(2 * Math.PI * p) * 0.012;
+      const phase = t * 0.1;
+      // 기본 쿼터뷰 화면에서 섬 너머(화면 위쪽) 바다에 보이는 구간
+      const ang = 4.2 + Math.sin(phase) * 0.45 + surge * Math.cos(phase);
+      const dir = Math.cos(phase) >= 0 ? 1 : -1;
+      const x = Math.cos(ang) * SWIM_RADIUS;
+      const z = Math.sin(ang) * SWIM_RADIUS;
+      const vx = -Math.sin(ang) * dir;
+      const vz = Math.cos(ang) * dir;
+      swimmer.rotation.y = Math.atan2(vx, vz);
+
+      // 숨쉬기: 팔을 넘길 때 상체가 물 위로 솟음 / 입수 직후엔 머리를 숙여 파고듦
+      const lift = bump(p, 0.45, 0.95);
+      const dive = bump(p, 0, 0.3);
+      swimmer.position.set(x, -0.12 + lift * 0.32 - dive * 0.1, z);
+      torso.rotation.x = -0.45 * lift + 0.22 * dive;
+      head.rotation.x = -0.35 * lift + 0.2 * dive;   // 숨쉴 때 고개 들기
+
+      // 양팔을 동시에: 앞 → 아래로 당기기 → 허벅지까지 밀기 → 옆으로 크게 넘기기
+      let swingAngle, spread;
+      if (p < PULL_END) {
+        const q = p / PULL_END;
+        swingAngle = -Math.PI / 2 + q * Math.PI;
+        spread = 0.15;                                // 몸 아래로 모으며 당김
+      } else {
+        const q = (p - PULL_END) / (1 - PULL_END);
+        swingAngle = Math.PI / 2 + q * Math.PI;
+        spread = 0.15 + Math.sin(Math.PI * q) * 1.15; // 물 위로 넓게 휘두름
+      }
+      for (const a of arms) {
+        a.swing.rotation.x = swingAngle;
+        a.shoulder.rotation.z = -spread * a.side;
+      }
+
+      // 돌핀킥: 한 동작에 두 번, 두 다리를 모아 채찍처럼
+      const kick = Math.sin(2 * Math.PI * 2 * p);
+      legs.rotation.x = Math.PI / 2 - 0.2 * lift + 0.22 * kick;
+      for (const f of feet) {
+        f.knee.rotation.x = 0.35 * Math.max(0, kick);    // 위로 찰 때 무릎 굽힘 (발뒤꿈치가 수면 쪽으로)
+      }
+
+      // ── 물 효과 ──
+      const forward = tmp.set(vx, 0, vz).clone();
+      // 입수 순간: 양손이 물에 꽂히며 크게 튀김 + 물결
+      if (p < prevP) {
+        for (const a of arms) {
+          a.hand.getWorldPosition(tmp);
+          spawnDrops(tmp, 10, 2.2, forward);
+          spawnFoam(tmp.x, tmp.z, 0.5, 1.0, 2);
+        }
+        spawnRipple(x + vx * 1.6, z + vz * 1.6);
+      }
+      // 팔이 물 밖으로 나오는 순간: 손에서 물이 흩뿌려짐
+      if (prevP < PULL_END && p >= PULL_END) {
+        for (const a of arms) {
+          a.hand.getWorldPosition(tmp);
+          spawnDrops(tmp, 8, 1.6, forward.clone().multiplyScalar(-1));
+        }
+        spawnRipple(x, z);
+      }
+      // 발차기: 발에서 물보라
+      if ((prevP < 0.25 && p >= 0.25) || (prevP < 0.75 && p >= 0.75)) {
+        feet[0].foot.getWorldPosition(tmp);
+        spawnDrops(tmp, 5, 1.3, forward.clone().multiplyScalar(-1));
+        spawnFoam(tmp.x, tmp.z, 0.35, 0.9, 2);
+      }
+      prevP = p;
+
+      // 지나간 자리의 하얀 물살
+      swimFoamTimer -= dt;
+      if (swimFoamTimer <= 0) {
+        swimFoamTimer = 0.08;
+        spawnFoam(x - vx * 1.2, z - vz * 1.2, 0.3, 1.0, 1.8);
+      }
+
+      updateDrops(dt);
+      updateRipples(dt);
+    }
+
+    // ── 모터보트 ───────────────────────────────────
+    const boat = new THREE.Group();
+    boat.rotation.order = 'YXZ';   // 방향 → 앞뒤 기울기 → 좌우 기울기 순
+
+    // 선체: 위에서 본 보트 모양을 아래로 두께를 줌 (앞쪽 = +z)
+    const hullShape = new THREE.Shape();
+    hullShape.moveTo(-0.8, -1.8);
+    hullShape.lineTo(0.8, -1.8);
+    hullShape.lineTo(0.8, 0.6);
+    hullShape.quadraticCurveTo(0.75, 1.6, 0, 2.3);   // 뾰족한 뱃머리
+    hullShape.quadraticCurveTo(-0.75, 1.6, -0.8, 0.6);
+    hullShape.lineTo(-0.8, -1.8);
+    const hull = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(hullShape, { depth: 0.55, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 }),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
+    );
+    hull.rotation.x = Math.PI / 2;  // 모양을 눕혀서 아래로 두께
+    hull.position.y = 0.6;
+    hull.castShadow = true;
+    boat.add(hull);
+
+    // 빨간 줄무늬 (선체 옆 띠)
+    const stripe = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(hullShape, { depth: 0.12, bevelEnabled: false }),
+      new THREE.MeshStandardMaterial({ color: 0xd62828 })
+    );
+    stripe.rotation.x = Math.PI / 2;
+    stripe.scale.set(1.12, 1.04, 1);
+    stripe.position.y = 0.35;
+    boat.add(stripe);
+
+    // 갑판
+    const deck = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.05, 2.6),
+      new THREE.MeshStandardMaterial({ color: 0xc69c6d, roughness: 0.8 })
+    );
+    deck.position.set(0, 0.62, -0.3);
+    boat.add(deck);
+
+    // 앞유리
+    const windshield = new THREE.Mesh(
+      new THREE.BoxGeometry(1.3, 0.4, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.55, roughness: 0.1 })
+    );
+    windshield.position.set(0, 0.85, 0.5);
+    windshield.rotation.x = -0.4;
+    boat.add(windshield);
+
+    // 엔진 (뒤쪽 검은 상자)
+    const engine = new THREE.Mesh(
+      new THREE.BoxGeometry(0.45, 0.6, 0.4),
+      new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.5 })
+    );
+    engine.position.set(0, 0.55, -1.95);
+    engine.castShadow = true;
+    boat.add(engine);
+
+    // 운전하는 사람
+    const driverBody = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.22, 0.4, 4, 10),
+      new THREE.MeshStandardMaterial({ color: 0x2a9d8f })
+    );
+    driverBody.position.set(0, 1.0, -0.3);
+    driverBody.castShadow = true;
+    boat.add(driverBody);
+    const driverHead = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 10), skinMat);
+    driverHead.position.set(0, 1.5, -0.3);
+    boat.add(driverHead);
+    const sunglasses = new THREE.Mesh(
+      new THREE.BoxGeometry(0.3, 0.07, 0.05),
+      new THREE.MeshStandardMaterial({ color: 0x111111 })
+    );
+    sunglasses.position.set(0, 1.53, -0.13);
+    boat.add(sunglasses);
+
+    scene.add(boat);
+
+    const BOAT_RADIUS = 21;   // 섬을 크게 도는 반지름
+    const BOAT_SPEED = 0.28;  // 한 바퀴 각속도
+    let boatFoamTimer = 0;
+
+    function updateBoat(t, dt) {
+      const ang = t * BOAT_SPEED;
+      const x = Math.cos(ang) * BOAT_RADIUS;
+      const z = Math.sin(ang) * BOAT_RADIUS;
+      boat.position.set(x, Math.sin(t * 5) * 0.06, z);
+
+      // 진행 방향 바라보기 + 뱃머리 살짝 들기 + 안쪽으로 기울기
+      const vx = -Math.sin(ang);
+      const vz = Math.cos(ang);
+      boat.rotation.y = Math.atan2(vx, vz);
+      boat.rotation.x = -0.1 + Math.sin(t * 7) * 0.03;
+      boat.rotation.z = -0.12 + Math.sin(t * 3) * 0.03;
+
+      // 뒤쪽 하얀 물살 (양옆으로 두 줄)
+      boatFoamTimer -= dt;
+      if (boatFoamTimer <= 0) {
+        boatFoamTimer = 0.05;
+        const back = -2.1;
+        const sideX = vz, sideZ = -vx;   // 보트 기준 오른쪽 방향
+        spawnFoam(x + vx * back, z + vz * back, 0.45, 1.6, 2.5);
+        spawnFoam(x + vx * 0.5 + sideX * 0.9, z + vz * 0.5 + sideZ * 0.9, 0.2, 1.2, 3);
+        spawnFoam(x + vx * 0.5 - sideX * 0.9, z + vz * 0.5 - sideZ * 0.9, 0.2, 1.2, 3);
+      }
+    }
+
+    // ══════════════════════════════════════════════
+    //  3단계: 움직임
+    // ══════════════════════════════════════════════
+
+    // ── 키 입력 (한글 입력 상태여도 되도록 e.code 사용) ──
+    const keys = new Set();
+    window.addEventListener('keydown', (e) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      keys.add(e.code);
+      if (e.code === 'Space' && !e.repeat) tryAttack();
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+    window.addEventListener('blur', () => keys.clear());
+
+    // ── 걸을 수 있는 곳: 섬 위 또는 부두 위 ───────
+    const tmpV = new THREE.Vector3();
+    function onPierDeck(x, z) {
+      pier.worldToLocal(tmpV.set(x, 0, z));
+      return Math.abs(tmpV.x) < 0.8 && tmpV.z > -1 && tmpV.z < pierLen - 0.7;
+    }
+    const onIsland = (x, z, margin) => Math.hypot(x, z) < edgeAt(Math.atan2(z, x)) - margin;
+    const walkable = (x, z) => onIsland(x, z, 0.5) || onPierDeck(x, z);
+
+    // 물체에 겹치면 바깥으로 밀어내기
+    function pushOutOfObstacles(pos, radius) {
+      for (const o of obstacles) {
+        const dx = pos.x - o.x, dz = pos.z - o.z;
+        const d = Math.hypot(dx, dz), min = o.r + radius;
+        if (d < min && d > 0.0001) {
+          pos.x = o.x + (dx / d) * min;
+          pos.z = o.z + (dz / d) * min;
+        }
+      }
+    }
+
+    // 이동: 막히면 x·z 한 방향씩이라도 미끄러지듯 이동
+    function tryMove(pos, dx, dz, canStand, radius) {
+      if (canStand(pos.x + dx, pos.z + dz)) { pos.x += dx; pos.z += dz; }
+      else if (canStand(pos.x + dx, pos.z)) pos.x += dx;
+      else if (canStand(pos.x, pos.z + dz)) pos.z += dz;
+      pushOutOfObstacles(pos, radius);
+    }
+
+    // 각도를 가장 짧은 쪽으로 부드럽게 돌리기
+    function turnToward(current, target, k) {
+      let diff = target - current;
+      diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+      return current + diff * k;
+    }
+
+    // ── 플레이어 상태 ─────────────────────────────
+    const PLAYER_SPEED = 4.2;
+    const PLAYER_MAX_HP = 5;
+    const ps = {
+      hp: PLAYER_MAX_HP,
+      walk: 0,             // 걷기 박자
+      attack: 0,           // 공격 동작 남은 시간
+      cooldown: 0,         // 다음 공격까지 남은 시간
+      hitDone: false,      // 이번 휘두르기에서 이미 때렸는지
+      invuln: 0,           // 맞은 뒤 무적 시간
+      knock: new THREE.Vector3(),
+    };
+    let gameState = 'play'; // play · over · clear
+    let kills = 0;
+
+    // 화면 기준 방향: 쿼터뷰라서 화면 위쪽 = 월드의 (-1, 0, -1) 방향
+    const camForward = new THREE.Vector3(-CAMERA_OFFSET.x, 0, -CAMERA_OFFSET.z).normalize();
+    const camRight = new THREE.Vector3(-camForward.z, 0, camForward.x);
+    const moveDir = new THREE.Vector3();
+
+    function updatePlayer(dt, t) {
+      moveDir.set(0, 0, 0);
+      if (gameState !== 'over') {
+        const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+        const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+        moveDir.addScaledVector(camForward, f).addScaledVector(camRight, r);
+      }
+      const moving = moveDir.lengthSq() > 0;
+      const speed = ps.attack > 0 ? PLAYER_SPEED * 0.45 : PLAYER_SPEED;   // 휘두르는 중엔 느리게
+      if (moving) {
+        moveDir.normalize();
+        tryMove(player.position, moveDir.x * speed * dt, moveDir.z * speed * dt, walkable, 0.35);
+        player.rotation.y = turnToward(player.rotation.y, Math.atan2(moveDir.x, moveDir.z), 1 - Math.exp(-dt * 14));
+      }
+      // 맞고 밀려나기
+      if (ps.knock.lengthSq() > 0.0001) {
+        tryMove(player.position, ps.knock.x * dt, ps.knock.z * dt, walkable, 0.35);
+        ps.knock.multiplyScalar(Math.exp(-dt * 8));
+      }
+
+      // ── 걷기 / 숨쉬기 동작 ──
+      const [legR, legL] = pRig.legs;
+      const [armR, armL] = pRig.arms;
+      if (gameState === 'over') {
+        pBody.rotation.x = THREE.MathUtils.lerp(pBody.rotation.x, -Math.PI / 2, 1 - Math.exp(-dt * 6)); // 쓰러짐
+        pBody.position.y = THREE.MathUtils.lerp(pBody.position.y, 0.3, 1 - Math.exp(-dt * 6));
+        return;
+      }
+      if (moving) ps.walk += dt * 11;
+      const swing = moving ? Math.sin(ps.walk) * 0.7 : 0;
+      const k = 1 - Math.exp(-dt * 12);
+      legR.rotation.x = THREE.MathUtils.lerp(legR.rotation.x, swing, k);
+      legL.rotation.x = THREE.MathUtils.lerp(legL.rotation.x, -swing, k);
+      armL.rotation.x = THREE.MathUtils.lerp(armL.rotation.x, swing * 0.6, k);
+      pBody.position.y = moving ? Math.abs(Math.sin(ps.walk)) * 0.07 : Math.sin(t * 2) * 0.015;
+      pBody.rotation.x = moving ? 0.08 : 0;
+
+      // 승리하면 깡충깡충
+      if (gameState === 'clear') {
+        pBody.position.y = Math.abs(Math.sin(t * 6)) * 0.5;
+        armR.rotation.x = -2.8; armL.rotation.x = -2.8;
+        return;
+      }
+
+      // ── 공격 동작 (가로베기) ──
+      armR.rotation.order = 'YXZ';
+      if (ps.attack > 0) {
+        const p = 1 - ps.attack / ATTACK_TIME;     // 0 → 1
+        let ax, ay, sx;
+        if (p < 0.25) {          // 오른쪽 뒤로 감아올리기
+          const q = p / 0.25;
+          ax = -1.5 * q; ay = -1.4 * q; sx = THREE.MathUtils.lerp(Math.PI / 2.6, 2.7, q);
+        } else if (p < 0.6) {    // 앞을 가로질러 베기
+          const q = (p - 0.25) / 0.35;
+          ax = -1.5; ay = -1.4 + 2.6 * q; sx = 2.7;
+        } else {                 // 제자리로
+          const q = (p - 0.6) / 0.4;
+          ax = -1.5 * (1 - q); ay = 1.2 * (1 - q); sx = THREE.MathUtils.lerp(2.7, Math.PI / 2.6, q);
+        }
+        armR.rotation.x = ax; armR.rotation.y = ay;
+        pRig.sword.rotation.x = sx;                 // 검 각도
+        pBody.rotation.y = -ay * 0.25;              // 몸도 살짝 비틀기
+        // 베기 궤적
+        slashArc.material.opacity = p > 0.22 && p < 0.7 ? 0.55 * Math.sin(Math.PI * (p - 0.22) / 0.48) : 0;
+        // 칼이 앞을 지날 때 한 번 판정
+        if (!ps.hitDone && p >= 0.4) { ps.hitDone = true; doSwordHit(); }
+      } else {
+        armR.rotation.x = THREE.MathUtils.lerp(armR.rotation.x, -swing * 0.6, k);
+        armR.rotation.y = THREE.MathUtils.lerp(armR.rotation.y, 0, k);
+        pBody.rotation.y = THREE.MathUtils.lerp(pBody.rotation.y, 0, k);
+        slashArc.material.opacity = 0;
+      }
+    }
+
+    // ── 몬스터 AI ─────────────────────────────────
+    const AGGRO_RANGE = 6.5;     // 이 거리 안에 들어오면 쫓아옴
+    const GIVE_UP_RANGE = 10;    // 이만큼 멀어지면 포기
+    const monsterCanStand = (x, z) => onIsland(x, z, 1.0);
+
+    function pickWanderTarget(m) {
+      for (let i = 0; i < 10; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * (edgeAt(a) - 2);
+        const x = Math.cos(a) * r, z = Math.sin(a) * r;
+        if (Math.hypot(x - m.mesh.position.x, z - m.mesh.position.z) < 6) {
+          m.wanderTarget = new THREE.Vector3(x, 0, z);
+          break;
+        }
+      }
+      m.wanderTimer = 2 + Math.random() * 3;
+    }
+
+    function updateMonsters(dt, t) {
+      for (const m of monsters) {
+        const mesh = m.mesh;
+        if (m.state === 'dead') continue;
+        m.anim += dt;
+
+        // 사라지는 중: 빙글빙글 돌며 작아짐
+        if (m.state === 'dying') {
+          m.dieTime += dt;
+          const k = m.dieTime / 0.6;
+          mesh.rotation.y += dt * 18;
+          mesh.scale.setScalar(Math.max(0.001, 1 - k));
+          mesh.position.y = GROUND_Y + k * 1.2;
+          if (k >= 1) { m.state = 'dead'; mesh.visible = false; m.bar.visible = false; }
+          continue;
+        }
+
+        // 맞은 직후 번쩍임
+        if (m.hurt > 0) m.hurt -= dt;
+        if (m.attackCd > 0) m.attackCd -= dt;
+        setFlash(m, m.hurt > 0 ? m.hurt / 0.3 : 0);
+
+        const toPlayer = tmpV.set(player.position.x - mesh.position.x, 0, player.position.z - mesh.position.z);
+        const dist = toPlayer.length();
+        const playerAlive = gameState === 'play';
+        if (playerAlive && dist < AGGRO_RANGE) m.state = 'chase';
+        else if (m.state === 'chase' && (!playerAlive || dist > GIVE_UP_RANGE)) m.state = 'wander';
+
+        // 이동 방향 정하기
+        let dirX = 0, dirZ = 0, speed = m.speed;
+        if (m.state === 'chase') {
+          if (dist > 0.85) { dirX = toPlayer.x / dist; dirZ = toPlayer.z / dist; }
+          speed *= m.attackCd > 0 ? 0.25 : 1.25;   // 방금 때렸으면 천천히
+        } else {
+          m.wanderTimer -= dt;
+          if (!m.wanderTarget || m.wanderTimer <= 0) pickWanderTarget(m);
+          if (m.wanderTarget) {
+            const wx = m.wanderTarget.x - mesh.position.x, wz = m.wanderTarget.z - mesh.position.z;
+            const wd = Math.hypot(wx, wz);
+            if (wd > 0.3) { dirX = wx / wd; dirZ = wz / wd; }
+            else m.wanderTarget = null;   // 도착하면 잠깐 쉼
+          }
+          speed *= 0.55;
+        }
+        if (m.hurt > 0.1) { dirX = 0; dirZ = 0; }   // 맞으면 잠깐 멈칫
+
+        // 몬스터끼리 너무 붙지 않게
+        for (const o of monsters) {
+          if (o === m || o.state === 'dead' || o.state === 'dying') continue;
+          const ox = mesh.position.x - o.mesh.position.x, oz = mesh.position.z - o.mesh.position.z;
+          const od = Math.hypot(ox, oz);
+          if (od < 1.4 && od > 0.001) { dirX += (ox / od) * 0.8; dirZ += (oz / od) * 0.8; }
+        }
+
+        const moving = Math.abs(dirX) + Math.abs(dirZ) > 0.01;
+        let step = speed * dt;
+
+        if (m.type === 'slime') {
+          // 슬라임: 통통 튀면서만 앞으로 감 (찌그러졌다 늘어났다)
+          const hop = (m.anim * (m.state === 'chase' ? 2.4 : 1.6)) % 1;
+          const air = moving ? Math.sin(Math.PI * Math.min(1, hop / 0.6)) : 0;
+          step = hop < 0.6 ? step * 1.8 : 0;
+          mesh.position.y = GROUND_Y + air * 0.45;
+          const squash = hop >= 0.6 ? Math.sin(Math.PI * (hop - 0.6) / 0.4) * 0.25 : 0;
+          mesh.scale.set(1 + squash, 1 - squash + air * 0.12, 1 + squash);
+          if (moving) mesh.rotation.y = turnToward(mesh.rotation.y, Math.atan2(dirX, dirZ), 1 - Math.exp(-dt * 6));
+        } else {
+          // 게: 옆걸음질 (몸은 플레이어를 보고 옆으로 이동) + 다리 꼼지락 + 집게 딱딱
+          const face = m.state === 'chase' ? Math.atan2(toPlayer.x, toPlayer.z) : Math.atan2(dirX, dirZ) - Math.PI / 2;
+          if (moving || m.state === 'chase') mesh.rotation.y = turnToward(mesh.rotation.y, face, 1 - Math.exp(-dt * 6));
+          const legSpeed = moving ? 18 : 3;
+          for (const l of mesh.userData.legs) l.leg.rotation.y = l.base + Math.sin(m.anim * legSpeed + l.phase) * (moving ? 0.35 : 0.08);
+          const snap = m.state === 'chase' ? 0.4 + Math.abs(Math.sin(m.anim * 9)) * 0.5 : 0.4;
+          for (const pc of mesh.userData.pincers) pc.rotation.x = snap;
+          mesh.position.y = GROUND_Y + (moving ? Math.abs(Math.sin(m.anim * 18)) * 0.04 : 0);
+        }
+
+        if (moving) {
+          const len = Math.hypot(dirX, dirZ);
+          tryMove(mesh.position, (dirX / len) * step, (dirZ / len) * step, monsterCanStand, 0.5);
+        }
+        // 맞고 밀려나기
+        if (m.knock.lengthSq() > 0.0001) {
+          tryMove(mesh.position, m.knock.x * dt, m.knock.z * dt, monsterCanStand, 0.5);
+          m.knock.multiplyScalar(Math.exp(-dt * 7));
+        }
+
+        // 4단계: 플레이어에게 닿으면 피해
+        // 한 번 때린 몬스터는 살짝 튕겨 나가고 잠깐 쉼 (연속으로 맞지 않게)
+        if (playerAlive && dist < 1.0 && m.hurt <= 0.1 && m.attackCd <= 0 && hurtPlayer(mesh.position)) {
+          m.attackCd = 1.6;
+          if (dist > 0.001) m.knock.set(-toPlayer.x / dist, 0, -toPlayer.z / dist).multiplyScalar(5);
+        }
+      }
+    }
+
+    // ── 배경 애니메이션: 파도 · 야자수 흔들림 ─────
+    const seaPos = sea.geometry.attributes.position;
+    const seaBase = Float32Array.from(seaPos.array);
+    function updateWorld(t) {
+      for (let i = 0; i < seaPos.count; i++) {
+        const x = seaBase[i * 3], y = seaBase[i * 3 + 1];
+        const d = Math.hypot(x, y);
+        const amp = THREE.MathUtils.smoothstep(d, 16, 24);   // 섬 가까이는 잔잔하게
+        seaPos.setZ(i, amp * (
+          Math.sin(x * 0.35 + t * 1.3) * 0.07 +
+          Math.sin(y * 0.28 - t * 1.0) * 0.06 +
+          Math.sin((x + y) * 0.6 + t * 2.1) * 0.025));
+      }
+      seaPos.needsUpdate = true;
+      // 얕은 물이 반짝이듯 살짝 밝아졌다 어두워짐
+      shallow.material.opacity = 0.8 + Math.sin(t * 1.5) * 0.06;
+
+      for (const p of palms) {
+        const s = t * 1.1 + p.userData.sway;
+        p.userData.crown.rotation.z = Math.sin(s) * 0.06;
+        p.userData.crown.rotation.x = Math.cos(s * 0.8) * 0.05;
+      }
+    }
+
+    // ══════════════════════════════════════════════
+    //  4단계: 상호작용
+    // ══════════════════════════════════════════════
+
+    // ── 베기 궤적 (반투명 부채꼴) ─────────────────
+    const ATTACK_TIME = 0.34;
+    const ATTACK_COOLDOWN = 0.42;
+    const ATTACK_RANGE = 2.2;
+    const slashArc = new THREE.Mesh(
+      new THREE.RingGeometry(0.7, ATTACK_RANGE, 28, 1, -Math.PI / 2 - 1.1, 2.2),
+      new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false })
+    );
+    slashArc.rotation.x = -Math.PI / 2;
+    slashArc.position.y = 1.0;
+    player.add(slashArc);
+
+    function tryAttack() {
+      if (gameState !== 'play' || ps.cooldown > 0) return;
+      ps.attack = ATTACK_TIME;
+      ps.cooldown = ATTACK_COOLDOWN;
+      ps.hitDone = false;
+    }
+
+    const facing = new THREE.Vector3();
+    function doSwordHit() {
+      facing.set(Math.sin(player.rotation.y), 0, Math.cos(player.rotation.y));
+      for (const m of monsters) {
+        if (m.state === 'dead' || m.state === 'dying') continue;
+        const dx = m.mesh.position.x - player.position.x, dz = m.mesh.position.z - player.position.z;
+        const d = Math.hypot(dx, dz);
+        if (d > ATTACK_RANGE + 0.4) continue;
+        if (d > 0.6 && (dx * facing.x + dz * facing.z) / d < 0.1) continue;   // 앞쪽 부채꼴 안만
+        m.hp -= 1;
+        m.hurt = 0.3;
+        m.state = 'chase';
+        m.knock.set(dx / (d || 1), 0, dz / (d || 1)).multiplyScalar(7);
+        burst(m.mesh.position.clone().setY(GROUND_Y + 0.7), 10, 0xffffff, 3);
+        if (m.hp <= 0) killMonster(m);
+      }
+    }
+
+    function killMonster(m) {
+      m.state = 'dying';
+      m.dieTime = 0;
+      kills += 1;
+      const color = m.type === 'crab' ? 0xe4572e : m.spot.color;
+      burst(m.mesh.position.clone().setY(GROUND_Y + 0.5), 28, color, 4.5);
+      burst(m.mesh.position.clone().setY(GROUND_Y + 0.5), 12, 0xffe066, 3.5);
+      updateHud();
+      if (kills === monsters.length) setTimeout(() => endGame('clear'), 900);
+    }
+
+    function hurtPlayer(from) {
+      if (ps.invuln > 0 || gameState !== 'play') return false;
+      ps.hp -= 1;
+      ps.invuln = 1.1;
+      const dx = player.position.x - from.x, dz = player.position.z - from.z;
+      const d = Math.hypot(dx, dz) || 1;
+      ps.knock.set(dx / d, 0, dz / d).multiplyScalar(9);
+      damageFlash.style.opacity = '1';
+      setTimeout(() => (damageFlash.style.opacity = '0'), 120);
+      burst(player.position.clone().setY(GROUND_Y + 1.0), 8, 0xff4d4d, 2.5);
+      updateHud();
+      if (ps.hp <= 0) endGame('over');
+      return true;
+    }
+
+    // 맞은 몬스터 번쩍이기 (재질의 발광색 조절)
+    function setFlash(m, amount) {
+      if (m.flash === amount) return;
+      m.flash = amount;
+      m.mesh.traverse((o) => {
+        if (o.isMesh && o.material.emissive) o.material.emissive.setRGB(amount, amount, amount);
+      });
+    }
+
+    // ── 머리 위 체력 바 ──────────────────────────
+    for (const m of monsters) {
+      const bar = new THREE.Group();
+      const bg = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 0.13), new THREE.MeshBasicMaterial({ color: 0x222222, transparent: true, opacity: 0.7, depthTest: false }));
+      const fg = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.08), new THREE.MeshBasicMaterial({ color: 0x5ee36a, depthTest: false }));
+      fg.position.z = 0.001;
+      bg.renderOrder = 10; fg.renderOrder = 11;
+      bar.add(bg, fg);
+      bar.userData.fg = fg;
+      scene.add(bar);
+      m.bar = bar;
+    }
+    function updateBars() {
+      for (const m of monsters) {
+        if (m.state === 'dead') continue;
+        const ratio = Math.max(0, m.hp / m.maxHp);
+        const fg = m.bar.userData.fg;
+        fg.scale.x = Math.max(0.001, ratio);
+        fg.position.x = -0.47 * (1 - ratio);
+        fg.material.color.set(ratio > 0.5 ? 0x5ee36a : ratio > 0.25 ? 0xffc145 : 0xff4d4d);
+        m.bar.position.set(m.mesh.position.x, m.mesh.position.y + (m.type === 'crab' ? 1.55 : 1.35), m.mesh.position.z);
+        m.bar.quaternion.copy(camera.quaternion);   // 항상 화면을 향하게
+        m.bar.visible = m.state !== 'dying';
+      }
+    }
+
+    // ── 터지는 조각 효과 ─────────────────────────
+    const bits = [];
+    const bitGeo = new THREE.BoxGeometry(0.1, 0.1, 0.1);
+    for (let i = 0; i < 120; i++) {
+      const b = new THREE.Mesh(bitGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true }));
+      b.visible = false;
+      b.userData = { v: new THREE.Vector3(), life: 0, max: 1 };
+      scene.add(b);
+      bits.push(b);
+    }
+    let bitIndex = 0;
+    function burst(pos, count, color, power) {
+      for (let i = 0; i < count; i++) {
+        const b = bits[bitIndex];
+        bitIndex = (bitIndex + 1) % bits.length;
+        b.position.copy(pos);
+        b.material.color.set(color);
+        b.userData.v.set((Math.random() - 0.5) * power, Math.random() * power, (Math.random() - 0.5) * power);
+        b.userData.life = b.userData.max = 0.6 + Math.random() * 0.5;
+        b.scale.setScalar(0.7 + Math.random() * 1.0);
+        b.visible = true;
+      }
+    }
+    function updateBits(dt) {
+      for (const b of bits) {
+        if (!b.visible) continue;
+        const u = b.userData;
+        u.life -= dt;
+        if (u.life <= 0) { b.visible = false; continue; }
+        u.v.y -= 9 * dt;
+        b.position.addScaledVector(u.v, dt);
+        if (b.position.y < GROUND_Y) { b.position.y = GROUND_Y; u.v.multiplyScalar(0.4); u.v.y = Math.abs(u.v.y); }
+        b.rotation.x += dt * 8; b.rotation.y += dt * 6;
+        b.material.opacity = Math.min(1, u.life / u.max * 2);
+      }
+    }
+
+    // ── 화면 표시(HUD) · 끝 화면 · 다시 하기 ───────
+    const heartsEl = document.getElementById('hearts');
+    const killsEl = document.getElementById('kills');
+    const overlay = document.getElementById('overlay');
+    const overlayTitle = document.getElementById('overlay-title');
+    const overlayText = document.getElementById('overlay-text');
+    const damageFlash = document.getElementById('damage');
+
+    function updateHud() {
+      heartsEl.textContent = '❤'.repeat(Math.max(0, ps.hp)) + '♡'.repeat(PLAYER_MAX_HP - Math.max(0, ps.hp));
+      killsEl.textContent = `처치 ${kills} / ${monsters.length}`;
+    }
+
+    function endGame(result) {
+      if (gameState !== 'play') return;
+      gameState = result;
+      if (result === 'clear') {
+        overlayTitle.textContent = '섬을 지켰다! 🏝️';
+        overlayText.textContent = `몬스터 ${monsters.length}마리를 모두 물리쳤어요.`;
+        overlay.className = 'show clear';
+        for (let i = 0; i < 4; i++) {
+          setTimeout(() => burst(player.position.clone().setY(GROUND_Y + 2), 30, [0xff595e, 0xffca3a, 0x8ac926, 0x1982c4][i], 6), i * 250);
+        }
+      } else {
+        overlayTitle.textContent = '게임 오버';
+        overlayText.textContent = `처치한 몬스터: ${kills} / ${monsters.length}`;
+        overlay.className = 'show over';
+      }
+    }
+
+    function resetGame() {
+      gameState = 'play';
+      kills = 0;
+      Object.assign(ps, { hp: PLAYER_MAX_HP, attack: 0, cooldown: 0, invuln: 0 });
+      ps.knock.set(0, 0, 0);
+      player.position.set(0, GROUND_Y, 0);
+      player.rotation.y = 0;
+      pBody.rotation.set(0, 0, 0);
+      pBody.position.set(0, 0, 0);
+      pBody.visible = true;
+      for (const m of monsters) {
+        Object.assign(m, { hp: m.maxHp, state: "wander", wanderTarget: null, hurt: 0, attackCd: 0, dieTime: 0 });
+        m.knock.set(0, 0, 0);
+        m.mesh.visible = true;
+        m.mesh.scale.setScalar(1);
+        m.mesh.position.copy(polar(m.spot.a, m.spot.r));
+        m.mesh.rotation.y = Math.atan2(-m.mesh.position.x, -m.mesh.position.z);
+        m.bar.visible = true;
+      }
+      overlay.className = '';
+      updateHud();
+    }
+    document.getElementById('restart').addEventListener('click', resetGame);
+    window.addEventListener('keydown', (e) => { if (e.code === 'Enter' && gameState !== 'play') resetGame(); });
+
+    // ── 매 프레임 게임 진행 ──────────────────────
+    function updateGame(dt, t) {
+      if (ps.cooldown > 0) ps.cooldown -= dt;
+      if (ps.attack > 0) ps.attack = Math.max(0, ps.attack - dt);
+      if (ps.invuln > 0) {
+        ps.invuln -= dt;
+        pBody.visible = ps.invuln <= 0 || Math.floor(ps.invuln * 12) % 2 === 0;   // 깜빡깜빡
+      } else pBody.visible = true;
+      updatePlayer(dt, t);
+      updateMonsters(dt, t);
+      updateBits(dt);
+      spawnRing.material.opacity = gameState === 'play' ? 0.6 : 0;
+    }
+    updateHud();
+
+    // ── 카메라: C키로 보는 대상 바꾸기 ─────────────
+    // 플레이어(쿼터뷰) → 수영하는 사람(가까이) → 모터보트(가까이)
+    // 바다 바깥쪽에서 섬을 배경으로 바라보는 위치 계산
+    function outsideView(obj, dist, height, side) {
+      const out = new THREE.Vector3(obj.position.x, 0, obj.position.z).normalize();
+      const right = new THREE.Vector3(-out.z, 0, out.x);
+      return out.multiplyScalar(dist).addScaledVector(right, side).setY(height);
+    }
+    const camTargets = [
+      { name: '플레이어', obj: player,  offset: () => CAMERA_OFFSET },
+      { name: '수영하는 사람', obj: swimmer, offset: () => outsideView(swimmer, 5, 3.2, 2.5) },
+      { name: '모터보트', obj: boat,    offset: () => outsideView(boat, 9, 5.5, 4) },
+    ];
+    let camIndex = 0;
+    const camLook = new THREE.Vector3();
+    const camGoal = new THREE.Vector3();
+    const camLabel = document.getElementById('cam');
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyC') {   // 한글 입력 상태에서도 동작
+        camIndex = (camIndex + 1) % camTargets.length;
+        camLabel.textContent = camTargets[camIndex].name;
+      }
+    });
+
+    function updateCamera(dt) {
+      const target = camTargets[camIndex];
+      camGoal.copy(target.obj.position).add(target.offset());
+      const k = 1 - Math.exp(-dt * 4);           // 부드럽게 따라가기
+      camera.position.lerp(camGoal, k);
+      camLook.lerp(target.obj.position, k);
+      camera.lookAt(camLook);
+    }
+
+    // ── 창 크기 변경 대응 ──────────────────────────
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // ── 렌더 루프 ──────────────────────────────────
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+      updateSwimmer(t, dt);
+      updateBoat(t, dt);
+      updateFoams(dt);
+      updateWorld(t);
+      updateGame(dt, t);
+      updateCamera(dt);
+      updateBars();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

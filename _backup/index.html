@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>내 작품 포트폴리오</title>
+<style>
+  :root {
+    --bg: #0f1424;
+    --panel: #182036;
+    --panel-2: #1f2944;
+    --line: #2c3757;
+    --text: #e8ecf6;
+    --muted: #9aa5c2;
+    --accent: #ffb347;
+    --accent-2: #5ad1ff;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    line-height: 1.6;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+
+  /* ---------- 공통 메뉴 ---------- */
+  header.nav {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(15, 20, 36, 0.85); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+  }
+  header.nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  .logo { font-weight: 800; font-size: 18px; text-decoration: none; }
+  .logo span { color: var(--accent); }
+  nav ul { list-style: none; display: flex; gap: 4px; margin: 0; padding: 0; }
+  nav a {
+    display: block; padding: 8px 14px; border-radius: 8px;
+    text-decoration: none; color: var(--muted); font-size: 15px;
+  }
+  nav a:hover, nav a.active { color: var(--text); background: var(--panel-2); }
+
+  /* ---------- 소개 ---------- */
+  #about { padding: 72px 0 56px; }
+  .intro { display: flex; gap: 32px; align-items: center; flex-wrap: wrap; }
+  .avatar {
+    width: 120px; height: 120px; border-radius: 50%; flex: none;
+    display: grid; place-items: center; font-size: 56px;
+    background: linear-gradient(135deg, var(--accent), #ff6b8b);
+  }
+  .intro h1 { margin: 0 0 6px; font-size: 34px; }
+  .intro p { margin: 0; color: var(--muted); max-width: 620px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .tag {
+    font-size: 13px; padding: 4px 10px; border-radius: 999px;
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
+  }
+
+  section h2 { font-size: 24px; margin: 0 0 6px; }
+  section .lead { color: var(--muted); margin: 0 0 24px; }
+
+  /* ---------- 작품 카드 ---------- */
+  #works { padding: 40px 0 56px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    overflow: hidden; display: flex; flex-direction: column;
+    transition: transform .15s, border-color .15s;
+  }
+  .card:hover { transform: translateY(-4px); border-color: var(--accent); }
+  .thumb { height: 170px; position: relative; overflow: hidden; }
+  .card .body { padding: 18px 20px 20px; display: flex; flex-direction: column; flex: 1; }
+  .card h3 { margin: 0 0 6px; font-size: 19px; }
+  .card p { margin: 0 0 12px; color: var(--muted); font-size: 14.5px; }
+  .card .keys { font-size: 13px; color: var(--muted); margin-bottom: 16px; }
+  .card .keys b { color: var(--text); font-weight: 600; }
+  .btn {
+    margin-top: auto; display: inline-block; text-align: center;
+    padding: 10px 16px; border-radius: 10px; border: 0; cursor: pointer;
+    background: var(--accent); color: #1b1300; font-weight: 700; font-size: 15px;
+    text-decoration: none; font-family: inherit;
+  }
+  .btn:hover { filter: brightness(1.08); }
+
+  /* 썸네일 1: 벽돌깨기 */
+  .t-brick { background: #111726; padding: 18px 16px; }
+  .t-brick .rows { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+  .t-brick .rows i { height: 10px; border-radius: 2px; }
+  .t-brick .ball { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: #fff; left: 58%; top: 104px; }
+  .t-brick .paddle { position: absolute; width: 80px; height: 10px; border-radius: 5px; background: var(--accent-2); left: 46%; bottom: 18px; }
+
+  /* 썸네일 2: 우리 집 3D */
+  .t-home { background: linear-gradient(#1c2a4a, #34406a); display: grid; place-items: center; }
+  .iso { position: relative; width: 150px; height: 110px; }
+  .iso .floor {
+    position: absolute; left: 0; top: 30px; width: 150px; height: 80px;
+    background: #c9a27a; transform: skewX(-30deg); border-radius: 4px;
+  }
+  .iso .wall { position: absolute; background: #e9e1d4; }
+  .iso .w1 { left: 22px; top: 0; width: 120px; height: 34px; transform: skewX(-30deg); background: #f3ece1; }
+  .iso .w2 { left: 64px; top: 34px; width: 6px; height: 76px; background: #ddd2c2; transform: skewX(-30deg); }
+  .iso .tree { position: absolute; right: 4px; top: 30px; font-size: 34px; }
+  .iso .sofa { position: absolute; left: 10px; top: 66px; font-size: 26px; }
+
+  /* 썸네일 3: 해변 섬 */
+  .t-island { background: linear-gradient(#5ecbff, #1e8fd6); display: grid; place-items: center; }
+  .t-island .land {
+    width: 190px; height: 90px; border-radius: 50%;
+    background: radial-gradient(#f6dfa4 55%, #e8c67c 70%, #ffffff55 72%, transparent 76%);
+    position: relative;
+  }
+  .t-island .land span { position: absolute; font-size: 28px; }
+
+  /* ---------- 방명록 ---------- */
+  #guestbook { padding: 40px 0 72px; }
+  .gb { display: grid; grid-template-columns: 340px 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 760px) { .gb { grid-template-columns: 1fr; } }
+  form.gb-form {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+    padding: 20px; display: flex; flex-direction: column; gap: 12px;
+  }
+  label { font-size: 14px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+  input, textarea, select {
+    font: inherit; color: var(--text); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+  }
+  input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent-2); border-color: transparent; }
+  textarea { resize: vertical; min-height: 96px; }
+  .count { font-size: 12px; color: var(--muted); text-align: right; margin-top: -6px; }
+  .entries { display: flex; flex-direction: column; gap: 12px; }
+  .entry {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+  }
+  .entry .top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+  .entry .name { font-weight: 700; }
+  .entry .work { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--accent); }
+  .entry .date { font-size: 12px; color: var(--muted); margin-left: auto; }
+  .entry .msg { margin: 0; white-space: pre-wrap; word-break: break-word; }
+  .entry .del { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 12px; padding: 0 0 0 6px; }
+  .entry .del:hover { color: #ff6b6b; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; border: 1px dashed var(--line); border-radius: 14px; }
+
+  footer { border-top: 1px solid var(--line); padding: 24px 0; color: var(--muted); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+
+<!-- 공통 메뉴 -->
+<header class="nav">
+  <div class="wrap">
+    <a class="logo" href="#about">🎮 <span>My</span> Portfolio</a>
+    <nav>
+      <ul>
+        <li><a href="#about">소개</a></li>
+        <li><a href="#works">작품</a></li>
+        <li><a href="#guestbook">방명록</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- 내 소개 -->
+  <section id="about">
+    <div class="wrap intro">
+      <div class="avatar">🧑‍💻</div>
+      <div>
+        <h1>안녕하세요, 저는 <span style="color:var(--accent)">[내 이름]</span>입니다</h1>
+        <p>Claude와 함께 브라우저에서 바로 실행되는 게임과 3D 장면을 만들고 있어요.
+           HTML 파일 하나로 2D 아케이드 게임부터 Three.js 3D 공간까지 직접 만들어 봤습니다.
+           아래 카드를 눌러 작품을 구경하고, 방명록에 소감을 남겨 주세요!</p>
+        <div class="tags">
+          <span class="tag">HTML · CSS · JavaScript</span>
+          <span class="tag">Canvas 2D</span>
+          <span class="tag">Three.js</span>
+          <span class="tag">Web Audio</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 작품 카드 3개 -->
+  <section id="works">
+    <div class="wrap">
+      <h2>작품</h2>
+      <p class="lead">카드를 누르면 새 탭에서 작품이 열립니다.</p>
+      <div class="cards">
+
+        <article class="card">
+          <div class="thumb t-brick" aria-hidden="true">
+            <div class="rows" id="brickRows"></div>
+            <div class="ball"></div>
+            <div class="paddle"></div>
+          </div>
+          <div class="body">
+            <h3>🧱 벽돌깨기</h3>
+            <p>공을 튕기고 패들에서 총알을 쏴 무지개색 벽돌을 깨는 아케이드 게임. 레벨이 오를수록 공이 빨라지고, 최고 점수가 저장됩니다.</p>
+            <div class="keys"><b>조작</b> ← → / 마우스 · 스페이스바 발사 · P 일시정지</div>
+            <a class="btn" href="my-arcade/game.html" target="_blank">플레이하기 →</a>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb t-home" aria-hidden="true">
+            <div class="iso">
+              <div class="floor"></div>
+              <div class="wall w1"></div>
+              <div class="wall w2"></div>
+              <div class="sofa">🛋️</div>
+              <div class="tree">🎄</div>
+            </div>
+          </div>
+          <div class="body">
+            <h3>🏠 우리 집 3D 구경하기</h3>
+            <p>방을 골라 이동하며 둘러보는 3D 집. 낮·밤 전환, 간접조명, 반짝이는 트리, 벽 낮추기와 자동 회전을 지원해요.</p>
+            <div class="keys"><b>조작</b> 드래그 회전 · 휠 확대 · 바닥 클릭으로 방 이동</div>
+            <a class="btn" href="my-arcade/home-3d.html" target="_blank">구경하기 →</a>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="thumb t-island" aria-hidden="true">
+            <div class="land">
+              <span style="left:30px;top:6px">🌴</span>
+              <span style="left:120px;top:2px">🌴</span>
+              <span style="left:78px;top:36px">🦀</span>
+              <span style="left:-34px;top:46px;font-size:22px">🏊</span>
+              <span style="left:186px;top:30px;font-size:22px">🚤</span>
+            </div>
+          </div>
+          <div class="body">
+            <h3>🏝️ 해변 섬 미니 RPG</h3>
+            <p>쿼터뷰로 내려다보는 해변 섬에서 몬스터를 모두 물리치는 3D RPG. 야자수·부두·수영하는 사람·모터보트까지 담았어요.</p>
+            <div class="keys"><b>조작</b> WASD / 방향키 이동 · 스페이스바 공격 · C 카메라 전환</div>
+            <a class="btn" href="3d-실습/world.html" target="_blank">모험하기 →</a>
+          </div>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <!-- 방명록 -->
+  <section id="guestbook">
+    <div class="wrap">
+      <h2>방명록</h2>
+      <p class="lead">작품을 해 보고 닉네임과 소감을 남겨 주세요. (이 브라우저에 저장됩니다)</p>
+      <div class="gb">
+        <form class="gb-form" id="gbForm">
+          <label>닉네임
+            <input id="gbName" maxlength="20" placeholder="예: 벽돌왕" required>
+          </label>
+          <label>어떤 작품에 대한 소감인가요?
+            <select id="gbWork">
+              <option value="">전체</option>
+              <option>벽돌깨기</option>
+              <option>우리 집 3D</option>
+              <option>해변 섬 RPG</option>
+            </select>
+          </label>
+          <label>소감
+            <textarea id="gbMsg" maxlength="300" placeholder="재미있었던 점, 아쉬운 점을 자유롭게 적어 주세요" required></textarea>
+          </label>
+          <div class="count"><span id="gbCount">0</span> / 300</div>
+          <button class="btn" type="submit">남기기</button>
+        </form>
+        <div>
+          <div class="entries" id="gbList"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>© 2026 My Portfolio · Claude와 함께 만들었어요</footer>
+
+<script>
+  // 벽돌깨기 썸네일의 무지개 벽돌
+  const colors = ['#ff5c7a', '#ff9f43', '#ffd84d', '#5be37d', '#4cc3ff', '#a77bff'];
+  const rows = document.getElementById('brickRows');
+  colors.forEach(c => { for (let i = 0; i < 10; i++) { const b = document.createElement('i'); b.style.background = c; rows.appendChild(b); } });
+
+  // 메뉴: 지금 보고 있는 구역 강조
+  const links = document.querySelectorAll('nav a');
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) links.forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + e.target.id));
+    });
+  }, { rootMargin: '-40% 0px -55% 0px' });
+  document.querySelectorAll('main section').forEach(s => io.observe(s));
+
+  // ---------- 방명록 (localStorage 저장) ----------
+  const KEY = 'portfolio-guestbook';
+  const form = document.getElementById('gbForm');
+  const nameEl = document.getElementById('gbName');
+  const workEl = document.getElementById('gbWork');
+  const msgEl = document.getElementById('gbMsg');
+  const list = document.getElementById('gbList');
+  const countEl = document.getElementById('gbCount');
+
+  const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
+  const save = data => localStorage.setItem(KEY, JSON.stringify(data));
+
+  function render() {
+    const data = load();
+    list.innerHTML = '';
+    if (!data.length) {
+      list.innerHTML = '<div class="empty">아직 방명록이 없어요. 첫 번째 소감을 남겨 주세요! ✍️</div>';
+      return;
+    }
+    data.forEach(item => {
+      const el = document.createElement('div');
+      el.className = 'entry';
+      const top = document.createElement('div'); top.className = 'top';
+      const n = document.createElement('span'); n.className = 'name'; n.textContent = item.name;
+      top.appendChild(n);
+      if (item.work) { const w = document.createElement('span'); w.className = 'work'; w.textContent = item.work; top.appendChild(w); }
+      const d = document.createElement('span'); d.className = 'date';
+      d.textContent = new Date(item.time).toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' });
+      const del = document.createElement('button'); del.className = 'del'; del.textContent = '삭제'; del.title = '이 글 삭제';
+      del.onclick = () => { if (confirm('이 글을 삭제할까요?')) { save(load().filter(x => x.id !== item.id)); render(); } };
+      d.appendChild(del);
+      top.appendChild(d);
+      const m = document.createElement('p'); m.className = 'msg'; m.textContent = item.msg;
+      el.append(top, m);
+      list.appendChild(el);
+    });
+  }
+
+  msgEl.addEventListener('input', () => countEl.textContent = msgEl.value.length);
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const name = nameEl.value.trim(), msg = msgEl.value.trim();
+    if (!name || !msg) return;
+    const data = load();
+    data.unshift({ id: Date.now() + Math.random(), name, work: workEl.value, msg, time: Date.now() });
+    save(data);
+    msgEl.value = ''; countEl.textContent = 0;
+    render();
+  });
+  render();
+</script>
+</body>
+</html>

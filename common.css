@@ -1,0 +1,51 @@
+/* 모든 페이지가 함께 쓰는 상단 메뉴와 색 */
+:root {
+  --bg: #0f1424;
+  --panel: #182036;
+  --panel-2: #1f2944;
+  --line: #2c3757;
+  --text: #e8ecf6;
+  --muted: #9aa5c2;
+  --accent: #ffb347;
+  --accent-2: #5ad1ff;
+  --nav-h: 60px;
+  --font: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+}
+
+.site-nav {
+  position: sticky; top: 0; left: 0; right: 0; z-index: 1000;
+  height: var(--nav-h);
+  background: rgba(15, 20, 36, 0.85);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font); line-height: 1.6;
+}
+/* 화면 전체를 쓰는 3D 페이지에서는 그림 위에 떠 있게 */
+.site-nav.overlay { position: fixed; }
+
+.site-nav .inner {
+  max-width: 1080px; height: 100%; margin: 0 auto; padding: 0 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+}
+.site-nav .logo {
+  font-weight: 800; font-size: 18px; text-decoration: none; color: var(--text); white-space: nowrap;
+}
+.site-nav .logo span { color: var(--accent); }
+.site-nav ul {
+  list-style: none; display: flex; gap: 4px; margin: 0; padding: 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+.site-nav ul::-webkit-scrollbar { display: none; }
+.site-nav a.item {
+  display: block; padding: 8px 12px; border-radius: 8px; white-space: nowrap;
+  text-decoration: none; color: var(--muted); font-size: 15px;
+}
+.site-nav a.item:hover, .site-nav a.item.active { color: var(--text); background: var(--panel-2); }
+.site-nav a.item.active { box-shadow: inset 0 -2px 0 var(--accent); }
+
+@media (max-width: 640px) {
+  :root { --nav-h: 52px; }
+  .site-nav .inner { padding: 0 12px; gap: 10px; }
+  .site-nav .logo .txt { display: none; }
+  .site-nav a.item { padding: 6px 9px; font-size: 13.5px; }
+}
