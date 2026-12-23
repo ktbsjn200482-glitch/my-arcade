@@ -4,10 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>내 작품 포트폴리오</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Spline+Sans+Mono:wght@400;500&family=Unbounded:wght@700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="neon">
 
 <script src="common.js"></script>
 
@@ -17,7 +20,7 @@
     <div class="wrap intro">
       <div class="avatar">🧑‍💻</div>
       <div>
-        <h1>안녕하세요, 저는 <span style="color:var(--accent)">[내 이름]</span>입니다</h1>
+        <h1>안녕하세요, 저는 <span class="name-hl">[내 이름]</span>입니다</h1>
         <p>Claude와 함께 브라우저에서 바로 실행되는 게임과 3D 장면을 만들고 있어요.
            HTML 파일 하나로 2D 아케이드 게임부터 Three.js 3D 공간까지 직접 만들어 봤습니다.
            아래 카드를 눌러 작품을 구경하고, 방명록에 소감을 남겨 주세요!</p>
@@ -38,53 +41,33 @@
       <p class="lead">카드를 누르면 새 탭에서 작품이 열립니다.</p>
       <div class="cards">
 
-        <article class="card">
-          <div class="thumb t-brick" aria-hidden="true">
-            <div class="rows" id="brickRows"></div>
-            <div class="ball"></div>
-            <div class="paddle"></div>
-          </div>
+        <article class="card c-amber">
+          <img class="thumb" src="images/image_1.png" alt="네온 벽돌깨기 게임 화면" width="1200" height="640" loading="lazy" decoding="async">
           <div class="body">
             <h3>🧱 벽돌깨기</h3>
             <p>공을 튕기고 패들에서 총알을 쏴 무지개색 벽돌을 깨는 아케이드 게임. 레벨이 오를수록 공이 빨라지고, 최고 점수가 저장됩니다.</p>
             <div class="keys"><b>조작</b> ← → / 마우스 · 스페이스바 발사 · P 일시정지</div>
-            <a class="btn" href="my-arcade/game.html" target="_blank">플레이하기 →</a>
+            <a class="btn" href="my-arcade/game.html" target="_blank" rel="noopener">플레이하기 →</a>
           </div>
         </article>
 
-        <article class="card">
-          <div class="thumb t-home" aria-hidden="true">
-            <div class="iso">
-              <div class="floor"></div>
-              <div class="wall w1"></div>
-              <div class="wall w2"></div>
-              <div class="sofa">🛋️</div>
-              <div class="tree">🎄</div>
-            </div>
-          </div>
+        <article class="card c-violet">
+          <img class="thumb" src="images/image_2.png" alt="네온 조명이 켜진 아늑한 3D 거실" width="1200" height="640" loading="lazy" decoding="async">
           <div class="body">
             <h3>🏠 우리 집 3D 구경하기</h3>
             <p>방을 골라 이동하며 둘러보는 3D 집. 낮·밤 전환, 간접조명, 반짝이는 트리, 벽 낮추기와 자동 회전을 지원해요.</p>
             <div class="keys"><b>조작</b> 드래그 회전 · 휠 확대 · 바닥 클릭으로 방 이동</div>
-            <a class="btn" href="my-arcade/home-3d.html" target="_blank">구경하기 →</a>
+            <a class="btn" href="my-arcade/home-3d.html" target="_blank" rel="noopener">구경하기 →</a>
           </div>
         </article>
 
-        <article class="card">
-          <div class="thumb t-island" aria-hidden="true">
-            <div class="land">
-              <span style="left:30px;top:6px">🌴</span>
-              <span style="left:120px;top:2px">🌴</span>
-              <span style="left:78px;top:36px">🦀</span>
-              <span style="left:-34px;top:46px;font-size:22px">🏊</span>
-              <span style="left:186px;top:30px;font-size:22px">🚤</span>
-            </div>
-          </div>
+        <article class="card c-cyan">
+          <img class="thumb" src="images/image_3.png" alt="네온 야자수가 있는 해변 섬 3D 장면" width="1200" height="640" loading="lazy" decoding="async">
           <div class="body">
             <h3>🏝️ 해변 섬 미니 RPG</h3>
             <p>쿼터뷰로 내려다보는 해변 섬에서 몬스터를 모두 물리치는 3D RPG. 야자수·부두·수영하는 사람·모터보트까지 담았어요.</p>
             <div class="keys"><b>조작</b> WASD / 방향키 이동 · 스페이스바 공격 · C 카메라 전환</div>
-            <a class="btn" href="3d-실습/world.html" target="_blank">모험하기 →</a>
+            <a class="btn" href="3d-실습/world.html" target="_blank" rel="noopener">모험하기 →</a>
           </div>
         </article>
 

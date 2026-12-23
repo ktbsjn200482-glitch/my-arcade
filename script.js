@@ -1,8 +1,3 @@
-  // 벽돌깨기 썸네일의 무지개 벽돌
-  const colors = ['#ff5c7a', '#ff9f43', '#ffd84d', '#5be37d', '#4cc3ff', '#a77bff'];
-  const rows = document.getElementById('brickRows');
-  colors.forEach(c => { for (let i = 0; i < 10; i++) { const b = document.createElement('i'); b.style.background = c; rows.appendChild(b); } });
-
   // ---------- 방명록 (localStorage 저장) ----------
   const KEY = 'portfolio-guestbook';
   const form = document.getElementById('gbForm');
